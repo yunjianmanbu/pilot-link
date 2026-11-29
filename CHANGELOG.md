@@ -13,6 +13,10 @@ Chinese version: [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-11-29
+
+Resource bundle 1.2.0 (shell 1.0.87 / versionCode 169). On a computer running the production build the evolution entry, the Notifications section in Settings and the six evolution notifications all disappear from the phone: the production build reports the evolution capability as unavailable, so the interface never renders what it cannot read and those events are no longer delivered. A computer on the dev build behaves exactly as before. The line in the desktop 1.5.3 entry about the phone hiding these entries and notifications ships with this bundle. The shell and APK are unchanged — a hot update is enough.
+
 ## [1.1.7] - 2026-11-22
 
 Resource bundle 1.1.7 (shell 1.0.87 / versionCode 139). The silent update check now runs at most every 30 minutes instead of every 6 hours (15 minutes after a check that found an uninstalled update). During the 1.1.4 → 1.1.6 chain the phone had just confirmed "already up to date" at 23:35, so a repaired bundle published five minutes later could not be seen until the next morning. The manifest is about 1.2KB, so a 30-minute window costs nothing. Features are identical to 1.1.6.
