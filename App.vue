@@ -167,6 +167,13 @@ page,
   --btn-radius-pill: 999rpx;
   --btn-gap: 16rpx;
   --btn-press-scale: 0.985;
+  /* 卡片尺度：与上面的按钮尺度同源。以前每个页面自己写一套
+     （圆角 18/22/24rpx、内边距 24/26/30rpx、标题 28/30rpx），同一个
+     「卡片」在不同页面看起来果然是三样东西，所以基线只留在这里。 */
+  --card-radius: 22rpx;
+  --card-radius-sm: 18rpx;
+  --card-pad: 26rpx;
+  --card-gap: 22rpx;
   background: var(--page);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue',
@@ -241,6 +248,53 @@ page,
   --control-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.05);
   --input-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.05);
   --accent-gradient: linear-gradient(135deg, #000000, #333333);
+}
+
+/* 卡片基线：底色、圆角、内边距、下边距全站只有这一份定义，页面里不要再
+   重写 .card / .card-title。需要更紧凑的排版时用 --card-radius-sm 或就地
+   加自己的修饰类（如 .model-card），不要改基线数值。 */
+.card {
+  background: var(--surface);
+  border-radius: var(--card-radius);
+  padding: var(--card-pad);
+  margin-bottom: var(--card-gap);
+  box-sizing: border-box;
+}
+.card-title {
+  display: block;
+  color: var(--text);
+  font-size: calc(28rpx * var(--font-scale));
+  font-weight: 600;
+  margin-bottom: 16rpx;
+}
+
+/* 普通内容页（反馈 / 使用手册 / 添加电脑 / 连接手机）共用一套页头骨架：
+   页内边距、返回键热区、标题字号、顶栏间距只在这里定义一次。
+   用后代选择器限定在 .content-page 内，不会误伤会话页与设置页的同名类。 */
+.content-page {
+  padding: calc(var(--status-bar-height) + 20rpx) 28rpx 80rpx;
+  box-sizing: border-box;
+}
+.content-page .topbar {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 10rpx 0 26rpx;
+}
+.content-page .topbar .back {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56rpx;
+  height: 56rpx;
+  margin-right: 2rpx;
+  color: var(--accent-soft);
+  flex-shrink: 0;
+}
+.content-page .topbar .title {
+  color: var(--text-strong);
+  font-size: calc(36rpx * var(--font-scale));
+  font-weight: 650;
 }
 
 /* 所有卡片共用一套三层投影：会话、知识、聊天、设置、更新、配对、反馈、

@@ -680,12 +680,6 @@ export default {
   padding: 0 28rpx;
   box-sizing: border-box;
 }
-.card {
-  background: var(--surface);
-  border-radius: 18rpx;
-  padding: 24rpx;
-  margin-bottom: 18rpx;
-}
 .state-card {
   display: flex;
   justify-content: center;

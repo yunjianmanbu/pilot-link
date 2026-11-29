@@ -149,135 +149,6 @@
           </view>
           <text class="reflect-hint">{{ t('至少要保留一个问题域，否则反思没有可问的方向。') }}</text>
         </view>
-
-        <!--
-          邮件分两张卡：「邮箱配置」只答「用哪个邮箱发」——收件人、SMTP 登录名与
-          发件人都是这一个地址（自己发给自己）；「通知配置」只答「哪些事发信」。
-        -->
-        <view class="reflect-card">
-          <view class="reflect-card-head">
-            <view class="reflect-card-heading">
-              <text class="reflect-card-title">{{ t('邮箱配置') }}</text>
-              <text class="reflect-card-hint">
-                {{ t('收件人、SMTP 登录名和发件人都是这一个地址，也就是自己发给自己。') }}
-              </text>
-            </view>
-          </view>
-
-          <view class="reflect-field">
-            <text class="reflect-field-label">{{ t('邮箱地址') }}</text>
-            <input
-              v-model="mail.emailTo"
-              class="reflect-input"
-              :placeholder="t('多个地址用逗号分隔')"
-              :maxlength="320"
-              @blur="guessMailPreset"
-            />
-            <text class="reflect-hint">
-              {{ t('邮件发到这个地址，也用它登录 SMTP 和充当发件人；多个地址时只有第一个参与发信。') }}
-            </text>
-          </view>
-          <view class="reflect-field">
-            <text class="reflect-field-label">{{ t('邮箱服务商') }}</text>
-            <view class="reflect-select" @click="mailPresetPickerVisible = true">
-              <text class="reflect-select-text">{{ mailPresetLabel }}</text>
-              <text class="reflect-select-chevron">›</text>
-            </view>
-            <text class="reflect-hint">
-              {{ t('选常用邮箱会自动填好服务器、端口和加密方式，地址仍然自己填写；用自己的服务器就选「自定义」。') }}
-            </text>
-          </view>
-          <view class="reflect-field">
-            <text class="reflect-field-label">{{ t('SMTP 服务器') }}</text>
-            <input v-model="mail.smtpHost" class="reflect-input" placeholder="smtp.163.com" :maxlength="253" />
-          </view>
-          <view class="reflect-field">
-            <text class="reflect-field-label">{{ t('端口') }}</text>
-            <input v-model="mail.smtpPort" class="reflect-input" type="number" placeholder="465" :maxlength="5" />
-          </view>
-          <view class="reflect-field">
-            <text class="reflect-field-label">{{ t('加密方式') }}</text>
-            <view class="reflect-segment compact">
-              <view
-                v-for="option in securityOptions"
-                :key="option.value"
-                class="reflect-segment-item"
-                :class="{ active: mail.smtpSecurity === option.value }"
-                @click="mail.smtpSecurity = option.value"
-              >
-                <text class="reflect-segment-text">{{ option.label }}</text>
-              </view>
-            </view>
-          </view>
-          <view class="reflect-field">
-            <text class="reflect-field-label">{{ t('授权码') }}</text>
-            <view class="reflect-secret">
-              <input
-                v-model="mail.smtpPassword"
-                class="reflect-input"
-                :password="!secretVisible"
-                :placeholder="settings.hasPassword ? t('已保存，留空表示不修改') : t('邮箱设置里生成的授权码')"
-                :maxlength="400"
-              />
-              <text class="reflect-secret-toggle" @click="secretVisible = !secretVisible">
-                {{ secretVisible ? t('隐藏') : t('显示') }}
-              </text>
-            </view>
-            <text class="reflect-hint">
-              {{ t('授权码不是登录密码。163、QQ 等邮箱要在网页端单独开启 SMTP 并生成授权码。') }}
-            </text>
-          </view>
-
-          <view class="reflect-actions">
-            <button class="btn ghost small-btn" :disabled="busy" @click="saveMail">
-              {{ saving ? t('保存中…') : t('保存邮箱配置') }}
-            </button>
-            <button class="btn ghost small-btn" :disabled="busy" @click="sendTestMail">
-              {{ t('发送测试邮件') }}
-            </button>
-          </view>
-          <text v-if="mailHint.text" class="reflect-hint" :class="mailHint.kind">{{ mailHint.text }}</text>
-        </view>
-
-        <!-- 通知配置：所有邮件通知集中在这里，开启就发、关闭就不发，顺序即推荐优先级。 -->
-        <view class="reflect-card">
-          <view class="reflect-card-head" @click="toggleNotifyEnabled">
-            <view class="reflect-card-heading">
-              <text class="reflect-card-title">{{ t('通知配置') }}</text>
-              <text class="reflect-card-hint">
-                {{ t('开启就通知，关闭就不通知；列表按推荐优先级排序。') }}
-              </text>
-            </view>
-            <view class="reflect-toggle" :class="{ on: settings.notifyEmailEnabled }">
-              <view class="reflect-toggle-knob"></view>
-            </view>
-          </view>
-
-          <template v-if="notifyCatalog.length">
-            <view
-              v-for="(entry, index) in notifyCatalog"
-              :key="entry.id"
-              class="reflect-choice"
-              :class="{ active: isNotifyOn(entry.id), disabled: !settings.notifyEmailEnabled }"
-              @click="toggleNotifyEvent(entry.id)"
-            >
-              <view class="reflect-choice-main">
-                <text class="reflect-choice-label">{{ index + 1 }}. {{ notifyLabel(entry) }}</text>
-                <text class="reflect-choice-desc">{{ notifyHint(entry) }}</text>
-              </view>
-              <view class="reflect-check" :class="{ on: isNotifyOn(entry.id) }">
-                <text v-if="isNotifyOn(entry.id)" class="reflect-check-mark">✓</text>
-              </view>
-            </view>
-            <text class="reflect-hint">
-              {{ t('共 {v1} 类通知，已选 {v2} 类。未勾选的事件不会发信。', { v1: String(notifyCatalog.length), v2: String(settings.notifyEmailEvents.length) }) }}
-            </text>
-          </template>
-          <text v-else class="reflect-hint">
-            {{ t('这台电脑的 Pilot 版本较旧，请在电脑端的「邮箱配置 → 通知配置」里设置。') }}
-          </text>
-        </view>
-
         <!-- 报告 -->
         <view class="reflect-card">
           <view class="reflect-card-head">
@@ -350,16 +221,6 @@
       :empty-text="modelsLoading ? t('读取中…') : t('还没有可用的模型资源')"
       @select="onModelPick"
       @close="modelPickerVisible = false"
-    />
-
-    <app-picker
-      :visible="mailPresetPickerVisible"
-      :title="t('邮箱服务商')"
-      :subtitle="t('选好后可以继续改服务器和端口；地址照常自己填。')"
-      :options="mailPresetOptions"
-      :value="mailPresetIndex"
-      @select="onMailPresetPick"
-      @close="mailPresetPickerVisible = false"
     />
 
     <app-picker
@@ -440,7 +301,7 @@ import AppDialogHost from '../app-dialog-host/app-dialog-host.vue'
 import AppPicker from '../app-picker/app-picker.vue'
 import AppSheet from '../app-sheet/app-sheet.vue'
 import AppTimeSheet from '../app-time-sheet/app-time-sheet.vue'
-import { getLocale, t } from '../../lib/i18n.js'
+import { t } from '../../lib/i18n.js'
 import {
   clearReflectReports,
   closeReflectReport,
@@ -448,7 +309,6 @@ import {
   loadReflectReport,
   runReflectNow,
   saveReflectSettings,
-  sendReflectTestMail,
   setReflectFindingStatus,
   store
 } from '../../store/index.js'
@@ -519,167 +379,6 @@ export const REFLECT_INTERVALS = [
 /** 电脑端默认间隔是 12 小时，这里作为「找不到匹配项」时的落点。 */
 const DEFAULT_INTERVAL_INDEX = 5
 
-/** 服务器预设按当前语言取名：品牌名不翻成中文以外的东西，只有中文名需要翻译。 */
-const localized = (zh, en) => (getLocale() === 'en' ? en : zh)
-
-/**
- * 常用邮箱服务商，与电脑端 `src/shared/mail-presets.ts` 的 MAIL_PRESETS 同序同 host。
- * 域名只用来按地址自动识别服务商；地址本身始终由用户自己填。
- */
-export const MAIL_PRESETS = [
-  {
-    id: '163',
-    label: () => localized('网易 163 邮箱', 'NetEase 163 Mail'),
-    domains: ['163.com'],
-    host: 'smtp.163.com',
-    port: 465,
-    security: 'tls'
-  },
-  {
-    id: '126',
-    label: () => localized('网易 126 邮箱', 'NetEase 126 Mail'),
-    domains: ['126.com'],
-    host: 'smtp.126.com',
-    port: 465,
-    security: 'tls'
-  },
-  {
-    id: 'yeah',
-    label: () => localized('网易 yeah.net', 'NetEase yeah.net'),
-    domains: ['yeah.net'],
-    host: 'smtp.yeah.net',
-    port: 465,
-    security: 'tls'
-  },
-  {
-    id: 'qq',
-    label: () => localized('QQ 邮箱 / Foxmail', 'QQ Mail / Foxmail'),
-    domains: ['qq.com', 'foxmail.com'],
-    host: 'smtp.qq.com',
-    port: 465,
-    security: 'tls'
-  },
-  {
-    id: 'exmail',
-    label: () => localized('腾讯企业邮', 'Tencent Exmail'),
-    domains: [],
-    host: 'smtp.exmail.qq.com',
-    port: 465,
-    security: 'tls'
-  },
-  {
-    id: 'sina',
-    label: () => localized('新浪邮箱', 'Sina Mail'),
-    domains: ['sina.com', 'sina.cn'],
-    host: 'smtp.sina.com',
-    port: 465,
-    security: 'tls'
-  },
-  {
-    id: '139',
-    label: () => localized('中国移动 139 邮箱', 'China Mobile 139 Mail'),
-    domains: ['139.com'],
-    host: 'smtp.139.com',
-    port: 465,
-    security: 'tls'
-  },
-  {
-    id: '189',
-    label: () => localized('中国电信 189 邮箱', 'China Telecom 189 Mail'),
-    domains: ['189.cn'],
-    host: 'smtp.189.cn',
-    port: 465,
-    security: 'tls'
-  },
-  {
-    id: 'gmail',
-    label: () => 'Gmail',
-    domains: ['gmail.com', 'googlemail.com'],
-    host: 'smtp.gmail.com',
-    port: 465,
-    security: 'tls'
-  },
-  {
-    id: 'outlook',
-    label: () => 'Outlook / Hotmail',
-    domains: ['outlook.com', 'hotmail.com', 'live.com', 'msn.com'],
-    host: 'smtp-mail.outlook.com',
-    port: 587,
-    security: 'starttls'
-  },
-  {
-    id: 'icloud',
-    label: () => localized('iCloud 邮箱', 'iCloud Mail'),
-    domains: ['icloud.com', 'me.com', 'mac.com'],
-    host: 'smtp.mail.me.com',
-    port: 587,
-    security: 'starttls'
-  },
-  {
-    id: 'yahoo',
-    label: () => localized('Yahoo 邮箱', 'Yahoo Mail'),
-    domains: ['yahoo.com', 'ymail.com'],
-    host: 'smtp.mail.yahoo.com',
-    port: 465,
-    security: 'tls'
-  },
-  {
-    id: 'zoho',
-    label: () => localized('Zoho 邮箱', 'Zoho Mail'),
-    domains: ['zoho.com', 'zohomail.com'],
-    host: 'smtp.zoho.com',
-    port: 465,
-    security: 'tls'
-  },
-  {
-    id: 'yandex',
-    label: () => localized('Yandex 邮箱', 'Yandex Mail'),
-    domains: ['yandex.com', 'yandex.ru'],
-    host: 'smtp.yandex.com',
-    port: 465,
-    security: 'tls'
-  },
-  {
-    id: 'gmx',
-    label: () => localized('GMX 邮箱', 'GMX Mail'),
-    domains: ['gmx.com', 'gmx.net'],
-    host: 'smtp.gmx.com',
-    port: 465,
-    security: 'tls'
-  }
-]
-
-/** 第一个地址的域名（小写、去首尾点）：多收件人时只看它以识别服务商。 */
-const mailDomainOf = (address) => {
-  const first = String(address || '').split(/[,;]/)[0].trim()
-  const at = first.lastIndexOf('@')
-  return at < 0 ? '' : first.slice(at + 1).trim().toLowerCase().replace(/^\.+|\.+$/g, '')
-}
-
-const matchPresetByEmail = (address) => {
-  const domain = mailDomainOf(address)
-  if (!domain) return null
-  return (
-    MAIL_PRESETS.find((preset) =>
-      preset.domains.some((entry) => domain === entry || domain.endsWith(`.${entry}`))
-    ) || null
-  )
-}
-
-const matchPresetByHost = (host) => {
-  const normalized = String(host || '').trim().toLowerCase()
-  if (!normalized) return null
-  return MAIL_PRESETS.find((preset) => preset.host === normalized) || null
-}
-
-const EMPTY_MAIL = {
-  emailTo: '',
-  smtpHost: '',
-  smtpPort: '465',
-  smtpSecurity: 'tls',
-  smtpPassword: ''
-}
-
 export default {
   name: 'ReflectPanel',
   components: { AppDialogHost, AppPicker, AppSheet, AppTimeSheet },
@@ -692,12 +391,8 @@ export default {
   data() {
     return {
       topics: REFLECT_TOPICS,
-      mail: { ...EMPTY_MAIL },
-      secretVisible: false,
-      mailHint: { text: '', kind: '' },
       modelPickerVisible: false,
       intervalPickerVisible: false,
-      mailPresetPickerVisible: false,
       timeSheetVisible: false,
       detailReport: null,
       // 三态标记正在提交：避免连点把同一个请求排队。
@@ -726,15 +421,6 @@ export default {
     running() {
       return store.reflect?.running === true
     },
-    /** 通知项目录由电脑端下发（含中英文与提示），旧版电脑端没有时为空数组。 */
-    notifyCatalog() {
-      const list = this.settings?.notifyCatalog
-      return Array.isArray(list) ? list : []
-    },
-    activeNotifyEvents() {
-      const list = this.settings?.notifyEmailEvents
-      return Array.isArray(list) ? list : []
-    },
     reports() {
       return Array.isArray(store.reflect?.reports) ? store.reflect.reports : []
     },
@@ -752,13 +438,6 @@ export default {
     },
     activeTopicCount() {
       return this.topics.filter((topic) => this.isTopicActive(topic.id)).length
-    },
-    securityOptions() {
-      return [
-        { value: 'tls', label: t('SSL/TLS') },
-        { value: 'starttls', label: 'STARTTLS' },
-        { value: 'none', label: t('不加密') }
-      ]
     },
     /** 「跟随会话模型」永远占第 0 项，值用空串表示。 */
     modelPickerOptions() {
@@ -786,24 +465,6 @@ export default {
     intervalOptions() {
       return REFLECT_INTERVALS.map((choice) => ({ label: choice.label(), hint: '' }))
     },
-    /** 「自定义」永远排在最后一项：用户自己填服务器时下拉停在这里。 */
-    mailPresetOptions() {
-      return [
-        ...MAIL_PRESETS.map((preset) => ({
-          label: preset.label(),
-          hint: `${preset.host}:${preset.port}`
-        })),
-        { label: t('自定义'), hint: t('自己填服务器地址') }
-      ]
-    },
-    mailPresetIndex() {
-      const host = String(this.mail.smtpHost || '').trim().toLowerCase()
-      const index = MAIL_PRESETS.findIndex((preset) => preset.host === host)
-      return index < 0 ? MAIL_PRESETS.length : index
-    },
-    mailPresetLabel() {
-      return this.mailPresetOptions[this.mailPresetIndex]?.label || t('自定义')
-    },
     intervalIndex() {
       const minutes = Number(this.settings?.intervalMinutes) || 720
       const index = REFLECT_INTERVALS.findIndex((choice) => choice.minutes === minutes)
@@ -830,57 +491,12 @@ export default {
     }
   },
   mounted() {
-    this.syncMailDraft()
-    if (this.desktopOnline) void loadReflect().then(() => this.syncMailDraft())
+    if (this.desktopOnline) void loadReflect()
   },
   methods: {
-    applyMailPreset(preset) {
-      this.mail = {
-        ...this.mail,
-        smtpHost: preset.host,
-        smtpPort: String(preset.port),
-        smtpSecurity: preset.security
-      }
-    },
-    onMailPresetPick(index) {
-      this.mailPresetPickerVisible = false
-      const preset = MAIL_PRESETS[Number(index)]
-      if (preset) {
-        this.applyMailPreset(preset)
-        return
-      }
-      // 「自定义」：清空服务器地址，否则下拉会立刻又跳回刚选的预设，看起来像没生效。
-      this.mail = { ...this.mail, smtpHost: '', smtpPort: '465', smtpSecurity: 'tls' }
-    },
-    /**
-     * 填完地址顺手把服务器带出来。只在服务器还空着、或当前值本来就等于另一个预设时
-     * 才跟随：用户手写的自有服务器不能被一次失焦覆盖。
-     */
-    guessMailPreset() {
-      const preset = matchPresetByEmail(this.mail.emailTo)
-      if (!preset) return
-      if (this.mail.smtpHost.trim() && !matchPresetByHost(this.mail.smtpHost)) return
-      this.applyMailPreset(preset)
-    },
     reload() {
       if (!this.desktopOnline || this.loading) return
-      void loadReflect().then(() => this.syncMailDraft())
-    },
-    /**
-     * 把电脑端的邮件配置灌进本地草稿。授权码只写不读——输入框永远是空值，
-     * 留空即「不修改」，真的输入了才提交，避免把已保存的凭据静默清掉。
-     */
-    syncMailDraft() {
-      const settings = this.settings
-      if (!settings) return
-      this.mail = {
-        emailTo: settings.emailTo || '',
-        smtpHost: settings.smtpHost || '',
-        smtpPort: String(settings.smtpPort || 465),
-        smtpSecurity: settings.smtpSecurity || 'tls',
-        smtpPassword: ''
-      }
-      this.mailHint = { text: '', kind: '' }
+      void loadReflect()
     },
     toast(title) {
       try {
@@ -889,16 +505,14 @@ export default {
         // 测试环境没有 uni：不需要提示。
       }
     },
-    /** 保存一个补丁并同步回草稿；失败时回到电脑端的真实值，别停在没生效的状态。 */
+    /** 保存一个补丁；失败时回到电脑端的真实值，别停在没生效的状态。 */
     async patch(patch) {
       try {
         await saveReflectSettings(patch)
-        this.syncMailDraft()
         return true
       } catch (error) {
         this.toast(error?.message || t('保存失败'))
         await loadReflect()
-        this.syncMailDraft()
         return false
       }
     },
@@ -911,32 +525,6 @@ export default {
       const triggers = { ...this.settings.triggers }
       triggers[key] = !triggers[key]
       void this.patch({ triggers })
-    },
-    /** 总开关：关掉则一条通知都不发（邮箱配置保留不变）。 */
-    toggleNotifyEnabled() {
-      if (this.busy || !this.settings) return
-      void this.patch({ notifyEmailEnabled: !this.settings.notifyEmailEnabled })
-    },
-    isNotifyOn(id) {
-      return this.activeNotifyEvents.includes(id)
-    },
-    notifyLabel(entry) {
-      return getLocale() === 'en' ? String(entry.en || entry.zh || '') : String(entry.zh || '')
-    },
-    notifyHint(entry) {
-      return getLocale() === 'en' ? String(entry.enHint || '') : String(entry.zhHint || '')
-    },
-    /** 单个事件开关：整张表一起提交，电脑端会按推荐优先级重新排序归一。 */
-    toggleNotifyEvent(id) {
-      if (this.busy || !this.settings) return
-      if (!this.settings.notifyEmailEnabled) {
-        this.toast(t('请先打开邮件通知总开关'))
-        return
-      }
-      const next = this.activeNotifyEvents.includes(id)
-        ? this.activeNotifyEvents.filter((entry) => entry !== id)
-        : [...this.activeNotifyEvents, id]
-      void this.patch({ notifyEmailEvents: next })
     },
     chooseScheduleMode(mode) {
       if (this.busy || !this.settings) return
@@ -979,47 +567,6 @@ export default {
       this.modelPickerVisible = false
       const modelId = pick === 0 ? '' : this.modelOptions[pick - 1]?.id || ''
       void this.patch({ modelId })
-    },
-    async saveMail() {
-      if (this.busy || !this.settings) return
-      const port = Number(this.mail.smtpPort) || 0
-      if (port < 1 || port > 65535) {
-        this.mailHint = { text: t('端口需要是 1-65535 之间的数字。'), kind: 'error' }
-        return
-      }
-      const emailTo = String(this.mail.emailTo || '').trim()
-      if (this.settings.notifyEmailEnabled && !emailTo.includes('@')) {
-        this.mailHint = { text: t('开启邮件通知时，邮箱地址必须包含 @。'), kind: 'error' }
-        return
-      }
-      const patch = {
-        // 空输入框 = 用户要清掉这一项：发 null。空串在主进程里是「保持原值」，
-        // 传过去会让这次清空静默失效。
-        emailTo: emailTo || null,
-        smtpHost: String(this.mail.smtpHost || '').trim() || null,
-        smtpPort: port,
-        smtpSecurity: this.mail.smtpSecurity
-      }
-      // 授权码留空 = 不修改；只有真的输入了才提交。
-      const password = String(this.mail.smtpPassword || '').trim()
-      if (password) patch.smtpPassword = password
-      const ok = await this.patch(patch)
-      this.mailHint = {
-        text: ok ? t('邮箱配置已保存。') : t('保存失败，请检查后再试。'),
-        kind: ok ? '' : 'error'
-      }
-    },
-    async sendTestMail() {
-      if (this.busy) return
-      this.mailHint = { text: t('正在发送测试邮件…'), kind: '' }
-      try {
-        const result = await sendReflectTestMail(String(this.mail.emailTo || '').trim())
-        this.mailHint = result.ok
-          ? { text: t('测试邮件已发出，请查看收件箱（也可能在垃圾箱）。'), kind: '' }
-          : { text: result.error || t('测试邮件没有发出去。'), kind: 'error' }
-      } catch (error) {
-        this.mailHint = { text: error?.message || t('测试邮件没有发出去。'), kind: 'error' }
-      }
     },
     async runNow() {
       if (this.busy || this.running) return

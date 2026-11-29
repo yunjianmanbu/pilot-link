@@ -141,12 +141,6 @@ export default {
   padding: 0 28rpx;
   box-sizing: border-box;
 }
-.card {
-  background: var(--surface);
-  border-radius: 18rpx;
-  padding: 24rpx;
-  margin-bottom: 18rpx;
-}
 .select-text {
   width: 100%;
   min-height: 60vh;

@@ -17,6 +17,7 @@ import { dirname, join } from 'node:path'
 const here = dirname(fileURLToPath(import.meta.url))
 const APP_VUE = join(here, '..', 'App.vue')
 const CLIENT_CSS = join(here, '..', '..', 'pilot', 'src', 'renderer', 'src', 'styles.css')
+const CLIENT_CSS_DIR = join(here, '..', '..', 'pilot', 'src', 'renderer', 'src', 'styles')
 const PAGES_JSON = join(here, '..', 'pages.json')
 
 /** 取某个选择器块里的自定义属性，返回 { --bg: '#131417', ... }。 */
@@ -44,8 +45,24 @@ function blockOf(css, selector) {
   throw new Error(`选择器 ${selector} 的样式块没有闭合`)
 }
 
+/**
+ * 桌面端样式已按域拆进 styles/*.css，styles.css 只剩 @import。
+ * 跨端断言要看到调色板本体，所以把拆出去的几个文件一并拼进来。
+ */
+function readClientCss() {
+  if (!existsSync(CLIENT_CSS)) return null
+  let css = readFileSync(CLIENT_CSS, 'utf8')
+  if (existsSync(CLIENT_CSS_DIR)) {
+    const files = readdirSync(CLIENT_CSS_DIR)
+      .filter((name) => name.endsWith('.css'))
+      .sort()
+    for (const name of files) css += '\n' + readFileSync(join(CLIENT_CSS_DIR, name), 'utf8')
+  }
+  return css
+}
+
 const appVue = readFileSync(APP_VUE, 'utf8')
-const clientCss = existsSync(CLIENT_CSS) ? readFileSync(CLIENT_CSS, 'utf8') : null
+const clientCss = readClientCss()
 const pagesJson = readFileSync(PAGES_JSON, 'utf8')
 
 const appDark = variables(blockOf(appVue, 'page,\n:root'))

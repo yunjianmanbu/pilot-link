@@ -45,6 +45,7 @@ import {
   stopKeepAliveService
 } from '../lib/keepalive-service.js'
 import { applyNavBarColor, themeBackground } from '../lib/nav-bar.js'
+import { CUSTOM_FIELDS, PAGE_ROOT_SELECTORS, customCss, customIsDark, normalizeHex } from '../lib/theme-custom.js'
 import {
   OFFLINE_TODO_LIMIT,
   clearDraft,
@@ -53,6 +54,7 @@ import {
   loadAccent,
   loadButtonScheme,
   loadContrast,
+  loadCustomTheme,
   loadFontSize,
   loadHistoryCache,
   loadHistoryCacheAll,
@@ -75,6 +77,7 @@ import {
   saveAccent,
   saveButtonScheme,
   saveContrast,
+  saveCustomTheme,
   saveFontSize,
   saveHistoryCache,
   saveKnowledgeCache,
@@ -138,6 +141,12 @@ export const store = reactive({
   evolutionPersonalHasKey: false,
   evolutionPersonalLoading: false,
   evolutionPersonalError: '',
+  // 自升级循环（改代码 → 题库 → 合并 → 发版）：候选列表与后台输出。
+  evolve: null,
+  evolveLoading: false,
+  evolveError: '',
+  evolveBusy: '',
+  evolveSupported: null,
   evolutionPersonalBusy: null,
   // 反思（自问）：配置与报告都留在电脑端，手机只读写同一份并手动触发一次。
   // null 表示还没读过；reflectSupported=false 表示电脑端版本太旧。
@@ -149,8 +158,18 @@ export const store = reactive({
   reflectAction: '',
   reflectReport: null,
   reflectReportLoading: false,
+  // 自愈记录：失败 → 提案 → 用户确认 → 电脑上开修复会话。
+  // null 表示还没读过；selfHealSupported=false 表示电脑端版本太旧。
+  selfHeal: null,
+  selfHealLoading: false,
+  selfHealError: '',
+  selfHealSupported: null,
+  // 正在确认/忽略的那条记录 id，用于禁用按钮。
+  selfHealAction: '',
   themeMode: 'system',
   theme: 'dark',
+  // 自定义配色：只存用户在设置页改过的色项，缺省项由 lib/theme-custom.js 补默认值。
+  customTheme: {},
   // 字号：standard（默认原字号）/ large / xlarge，页面根节点切换 font-* class。
   fontSize: 'standard',
   // 对比度 / 饱和度：standard（默认）/ low / high，页面根节点切换对应 class。
@@ -288,10 +307,21 @@ function detectSystemTheme() {
 
 let systemBarRetryTimers = []
 
+/**
+ * 系统栏图标该用深色还是浅色。
+ *
+ * 自定义配色没有预设的深/浅两套，按用户选的页面底色亮度决定：底色深就用
+ * 浅色图标，反之相反。否则用户把底色改成浅色时状态栏图标会直接看不到。
+ */
+function resolvedBarTheme() {
+  if (store.accent === 'custom') return customIsDark(store.customTheme) ? 'dark' : 'light'
+  return store.theme === 'light' ? 'light' : 'dark'
+}
+
 /** 立刻按当前主题同步一次状态栏与底部导航栏。 */
 function syncSystemBarsNow() {
-  const resolved = store.theme === 'light' ? 'light' : 'dark'
-  const background = themeBackground(resolved, store.accent, store.contrast)
+  const resolved = resolvedBarTheme()
+  const background = themeBackground(resolved, store.accent, store.contrast, store.customTheme)
   try {
     if (typeof uni !== 'undefined' && typeof uni.setBackgroundColor === 'function') {
       uni.setBackgroundColor({
@@ -319,7 +349,54 @@ function syncSystemBarsNow() {
     // ignore
   }
   // 底部导航栏同样跟着主题走：鸿蒙默认浅色，深色页面底部会留白。
-  applyNavBarColor(resolved, null, store.accent, store.contrast)
+  applyNavBarColor(resolved, null, store.accent, store.contrast, store.customTheme)
+  // H5：把 <html>/<body> 的底色对齐页面画布（见 syncWebCanvasColor）。
+  syncWebCanvasColor(background)
+}
+
+/**
+ * H5 画布兜底：让 <html>/<body> 的底色等于页面真正刷上的颜色。
+ *
+ * `index.html` 里那层底色是按系统 prefers-color-scheme 写死的（深色 #131417），
+ * 而 App 内的主题是用户自选的，两者相反时（系统深色 + App 浅色最典型），页面
+ * 内容一旦超出一屏，露出来的就是一块黑色空缺。这里以当前可见页（栈顶 .page）
+ * 实际生效的 backgroundColor 为准（它才是用户看到的底色），取不到再退回 --page，
+ * 最后才用按主题算出的值。
+ */
+function syncWebCanvasColor(fallback, retried = false) {
+  try {
+    if (typeof document === 'undefined' || !document.documentElement) return
+    if (typeof document.querySelector !== 'function' || typeof document.querySelectorAll !== 'function' || typeof getComputedStyle !== 'function') return
+    // uni-app 的 H5 路由会把旧页留在 DOM 里（display: none），所以取最后一张
+    // 真正可见的页面根节点，而不是简单取集合末尾。根类不只有 .page：任务类页
+    // 是 .page-host、进化页 .evolution-page、启动页 .launch、网页预览 .preview-host。
+    const pages = Array.from(document.querySelectorAll(PAGE_ROOT_SELECTORS.join(',')))
+    const visible = pages.filter((el) => {
+      const rect = el.getBoundingClientRect()
+      return rect.width > 0 && rect.height > 0
+    })
+    const active = visible.length ? visible[visible.length - 1] : pages[pages.length - 1] || null
+    let color = ''
+    if (active) {
+      const computed = getComputedStyle(active)
+      const bg = String(computed.backgroundColor || '').trim()
+      // transparent / rgba(0, 0, 0, 0) 说明这层没刷底色，改用语义 token。
+      const opaque = bg && !/^rgba?\(0, 0, 0, 0\)$/.test(bg) && bg !== 'transparent'
+      color = opaque ? bg : String(computed.getPropertyValue('--page') || '').trim()
+    }
+    if (!color && !retried && typeof setTimeout === 'function') {
+      // 首屏刚启动时页面根节点还没挂上，稍后再对齐一次。
+      const timer = setTimeout(() => syncWebCanvasColor(fallback, true), 300)
+      if (typeof timer?.unref === 'function') timer.unref()
+      return
+    }
+    const value = color || fallback
+    if (!value) return
+    document.documentElement.style.backgroundColor = value
+    if (document.body) document.body.style.backgroundColor = value
+  } catch {
+    // 没有 document 的宿主（小程序逻辑层、Node 测试）直接跳过。
+  }
 }
 
 /**
@@ -353,11 +430,46 @@ function applyTheme() {
   const resolved =
     mode === 'light' || mode === 'dark' ? mode : latestSystemTheme || detectSystemTheme()
   store.theme = resolved
+  applyCustomThemeStyle()
   applySystemBars()
+}
+
+const CUSTOM_STYLE_ID = 'pilot-custom-theme'
+
+/**
+ * 把自定义配色写成一条 `.page,.page-host,...{...!important}` 规则注入 <head>。
+ *
+ * 选择器要用页面根类（见 PAGE_ROOT_SELECTORS）：各页根节点并不都叫 `.page`，
+ * 进化页/启动页/任务类页/网页预览是另外四个类名。页面根节点上还挂着
+ * `.theme-light` / `.accent-*` / `.contrast-*`，它们都是普通声明，注入的规则带
+ * !important 才能胜出；切回预设配色时把这条规则删掉，不需要改任何页面模板。
+ * 没有 document 的宿主（Node 测试）直接跳过。
+ */
+function applyCustomThemeStyle() {
+  try {
+    if (typeof document === 'undefined' || !document || !document.head) return
+    let node = document.getElementById(CUSTOM_STYLE_ID)
+    if (store.accent !== 'custom') {
+      if (node) node.remove()
+      return
+    }
+    if (!node) {
+      node = document.createElement('style')
+      node.id = CUSTOM_STYLE_ID
+      document.head.appendChild(node)
+    }
+    node.textContent = customCss(store.customTheme, {
+      contrast: store.contrast,
+      saturation: store.saturation
+    })
+  } catch {
+    // 注入失败只影响自定义配色，不影响其余主题。
+  }
 }
 
 function initTheme() {
   store.themeMode = loadThemeMode()
+  store.customTheme = loadCustomTheme()
   store.fontSize = loadFontSize()
   store.contrast = loadContrast()
   store.saturation = loadSaturation()
@@ -390,6 +502,9 @@ export function setFontSize(size) {
 export function setContrast(contrast) {
   store.contrast = contrast === 'low' || contrast === 'high' ? contrast : 'standard'
   saveContrast(store.contrast)
+  // 自定义配色的整张 token 表都收在注入的那条 !important 规则里，.contrast-* 已被
+  // 盖掉；不重算注入内容，用户在自定义配色下选对比度就是点了个不动的开关。
+  applyCustomThemeStyle()
   applySystemBars()
 }
 
@@ -397,11 +512,13 @@ export function setContrast(contrast) {
 export function setSaturation(saturation) {
   store.saturation = saturation === 'low' || saturation === 'high' ? saturation : 'standard'
   saveSaturation(store.saturation)
+  applyCustomThemeStyle()
 }
 
-/** 主题配色：graphite（默认黑白）及十款低饱和预设。 */
+/** 主题配色：graphite（默认黑白）、十款低饱和预设，以及 custom（用户逐项改色）。 */
 export function setAccent(accent) {
   store.accent =
+    accent === 'custom' ||
     accent === 'pine' ||
     accent === 'indigo' ||
     accent === 'clay' ||
@@ -417,6 +534,33 @@ export function setAccent(accent) {
       : 'graphite'
   saveAccent(store.accent)
   // 每套配色都会改窗口底色，重新应用一次状态栏与系统导航栏。
+  applyTheme()
+}
+
+/**
+ * 自定义配色：改一项颜色。
+ *
+ * 色值无效（不是 #rgb/#rrggbb）时不动，返回 false，让设置页保留用户输入；
+ * 写入后顺手切到 custom 预设，否则改了颜色却仍在预设配色下，看起来像没生效。
+ */
+export function setCustomColor(key, value) {
+  const field = CUSTOM_FIELDS.find((item) => item.key === key)
+  const hex = normalizeHex(value)
+  if (!field || !hex) return false
+  store.customTheme = { ...store.customTheme, [key]: hex }
+  saveCustomTheme(store.customTheme)
+  if (store.accent !== 'custom') {
+    store.accent = 'custom'
+    saveAccent(store.accent)
+  }
+  applyTheme()
+  return true
+}
+
+/** 恢复默认配色：清掉全部覆盖项，回到与深色主题一致的黑白基准。 */
+export function resetCustomTheme() {
+  store.customTheme = {}
+  saveCustomTheme(store.customTheme)
   applyTheme()
 }
 
@@ -705,7 +849,8 @@ function normalizeMessage(message) {
     blocks.push({
       type: 'tool_result',
       content: String(message.content || ''),
-      isError: message.isError === true
+      isError: message.isError === true,
+      interrupted: message.interrupted === true
     })
   }
   return {
@@ -1133,15 +1278,23 @@ function onToolResult(event) {
   if (store.streamRunId !== event.runId) resetStream(event.runId)
   const result = event.result && typeof event.result === 'object' ? event.result : {}
   const ok = result.ok !== false
-  const content = ok
-    ? String(result.output || '')
-    : String(result.error || result.output || t("工具执行失败"))
+  // 用户暂停/停止打断的调用不是失败：不标「已中断」的话，手机端会先弹一条
+  // 红色「Run cancelled」，等电脑端把落盘记录回传才消失。
+  const interrupted = result.interrupted === true
+  const content = interrupted
+    ? result.output
+      ? `已中断：用户暂停了这一轮，工具没有执行完。已产生的输出：\n\n${result.output}`
+      : '已中断：用户暂停了这一轮，工具没有执行完，也没有输出。'
+    : ok
+      ? String(result.output || '')
+      : String(result.error || result.output || t("工具执行失败"))
   pushMessage(
     normalizeMessage({
       id: `live-result-${event.callId}`,
       role: 'tool',
       content,
-      isError: !ok,
+      isError: !ok && !interrupted,
+      ...(interrupted ? { interrupted: true } : {}),
       createdAt: new Date().toISOString()
     })
   )
@@ -1312,6 +1465,10 @@ export function onEvent(event) {
     case 'profile.changed':
     case 'evolution.changed':
       if (store.evolution) void refreshEvolution(true)
+      break
+    case 'evolve.changed':
+      // 循环在电脑端跑，这里只重拉候选状态；没打开过这一块就不去拉。
+      if (store.evolve) void refreshEvolve(true)
       break
     case 'settings.changed':
       if (event.settings && store.evolution) {
@@ -1538,6 +1695,161 @@ export async function evolutionAction(action, params = {}) {
     throw error
   } finally {
     store.evolutionAction = ''
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 自愈（失败 → 提案 → 确认 → 修复会话）                              */
+/* ------------------------------------------------------------------ */
+
+// 记录只在失败后才有，平时是一次空数组；同样不做缓存，避免手机看到已被电脑
+// 处理过的旧提案。确认后修复会话跑在电脑上，手机只负责把结果读回列表。
+const SELF_HEAL_TIMEOUT = 20_000
+let selfHealPromise = null
+
+/** 电脑端不认识 selfHeal.* 时（旧版本）返回 true，页面据此收起整个面板。 */
+function unsupportedSelfHeal(error) {
+  const message = error instanceof Error ? error.message : String(error || '')
+  return message.includes('不支持该操作') || message.includes('不支持手机查看自愈')
+}
+
+function offlineSelfHeal() {
+  store.selfHeal = null
+  store.selfHealSupported = null
+  store.selfHealError = ''
+  return null
+}
+
+function applySelfHealRecords(data) {
+  const records = Array.isArray(data?.records) ? data.records : null
+  if (!records) {
+    store.selfHealError = t('电脑端返回的数据不完整。')
+    return null
+  }
+  store.selfHeal = records
+  store.selfHealSupported = true
+  store.selfHealError = ''
+  return records
+}
+
+export async function loadSelfHeal() {
+  if (!client?.isConnected()) return offlineSelfHeal()
+  if (selfHealPromise) return selfHealPromise
+  store.selfHealLoading = true
+  const promise = (async () => {
+    try {
+      return applySelfHealRecords(await request('selfHeal.list', {}, SELF_HEAL_TIMEOUT))
+    } catch (error) {
+      if (unsupportedSelfHeal(error)) {
+        store.selfHealSupported = false
+        store.selfHealError = ''
+      } else {
+        store.selfHealError =
+          error instanceof Error ? error.message : String(error || t('读取失败'))
+      }
+      return null
+    } finally {
+      store.selfHealLoading = false
+      selfHealPromise = null
+    }
+  })()
+  selfHealPromise = promise
+  return promise
+}
+
+/** 确认（开修复会话）或忽略一条提案。 */
+export async function resolveSelfHeal(id, action) {
+  if (!client?.isConnected()) throw new Error(t('尚未连接电脑'))
+  const method = action === 'decline' ? 'selfHeal.decline' : 'selfHeal.confirm'
+  store.selfHealAction = id
+  try {
+    await request(method, { id }, SELF_HEAL_TIMEOUT)
+    return await loadSelfHeal()
+  } finally {
+    store.selfHealAction = ''
+  }
+}
+
+export async function clearSelfHeal() {
+  if (!client?.isConnected()) throw new Error(t('尚未连接电脑'))
+  store.selfHealAction = 'clear'
+  try {
+    await request('selfHeal.clear', {}, SELF_HEAL_TIMEOUT)
+    store.selfHeal = []
+    return []
+  } finally {
+    store.selfHealAction = ''
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 自升级循环（evolve-loop.mjs）                                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 与「自我进化」不是一件事：那一块是提示词/策略层的周期，
+ * 这一块是仓库里真的改代码 → 题库判强弱 → 合并 → 发版。
+ * 循环在电脑端后台跑（一轮可能几十分钟），手机只读状态和点按钮。
+ */
+const EVOLVE_TIMEOUT = 60_000
+let evolveRefreshPromise = null
+
+export async function refreshEvolve(force = false) {
+  if (!client?.isConnected()) return null
+  if (!force && store.evolve) return store.evolve
+  if (evolveRefreshPromise) return evolveRefreshPromise
+  store.evolveLoading = true
+  const promise = (async () => {
+    try {
+      const data = await request('evolve.state', {}, EVOLVE_TIMEOUT)
+      store.evolve = data && typeof data === 'object' ? data : null
+      store.evolveSupported = true
+      store.evolveError = ''
+      return store.evolve
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error || '')
+      // 旧版电脑端根本没有 evolve.* 操作：那是「该升级电脑端」，
+      // 与「这台电脑没源码树」要分开说，否则用户会去重装。
+      if (message.includes('不支持该操作')) {
+        store.evolveSupported = false
+        store.evolveError = ''
+      } else {
+        store.evolveError = message || t('读取失败')
+      }
+      return null
+    } finally {
+      store.evolveLoading = false
+      evolveRefreshPromise = null
+    }
+  })()
+  evolveRefreshPromise = promise
+  return promise
+}
+
+/**
+ * 触发一个自升级动作。
+ *
+ * start / publish 在电脑端后台跑，请求立即返回，进度靠 evolve.changed 推 lastRun.tail；
+ * merge / revert / clean 是 git 秒级操作，返回退出码，非 0 直接抛给页面显示原因。
+ */
+export async function evolveAction(action, params = {}) {
+  const name = String(action || '')
+  if (!name) throw new Error(t('缺少操作名称'))
+  store.evolveBusy = name
+  try {
+    const data = await request('evolve.action', { action: name, ...params }, EVOLVE_TIMEOUT)
+    store.evolveSupported = true
+    if (data && typeof data.code === 'number' && data.code !== 0) {
+      throw new Error(data.output || t('电脑端执行失败'))
+    }
+    await refreshEvolve(true)
+    return data
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error || '')
+    if (message.includes('不支持该操作')) store.evolveSupported = false
+    throw error
+  } finally {
+    store.evolveBusy = ''
   }
 }
 

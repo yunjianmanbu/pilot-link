@@ -132,7 +132,7 @@
             :key="part.key"
             v-show="part.kind === 'result'"
             class="tool-row result-row"
-            :class="{ error: part.isError }"
+            :class="{ error: part.isError, interrupted: part.interrupted }"
             @click="toggle(part.key)"
           >
             <text class="tool-icon">↳</text>
@@ -217,7 +217,7 @@
             <view
               v-else-if="part.kind === 'result'"
               class="tool-row result-row"
-              :class="{ error: part.isError }"
+              :class="{ error: part.isError, interrupted: part.interrupted }"
               @click="toggle(part.key)"
             >
               <text class="tool-icon">↳</text>
@@ -324,6 +324,10 @@
         </view>
       </view>
     </view>
+
+    <!-- 输入框上方的几块停靠面板（计划 / 待办 / 定时 / 排队 / 评审）：
+         条目多时整块一起滚动，不能各自无限增高把输入框顶出屏幕。 -->
+    <view class="dock">
 
     <view v-if="plan" class="todo-panel plan-panel">
       <view class="todo-head" @click="planOpen = !planOpen">
@@ -620,6 +624,8 @@
           {{ t('没有发现需要处理的问题。') }}
         </text>
       </view>
+    </view>
+
     </view>
 
     <!-- 新会话欢迎页：显示电脑端快捷指令，点一下填进输入框，不直接发送。 -->
@@ -1251,12 +1257,30 @@ function buildParts(message, index, theme) {
         file: block.file && block.file.path ? block.file : null
       })
     } else if (block.type === 'tool_result') {
+      const raw = String(block.content || '')
+      // 旧记录里中断标记是后来才加的：之前落盘的是 `ERROR: Run cancelled`，
+      // 按这个前缀当作中断，翻历史时才不会一片红。
+      const legacyCancelled = /^ERROR: Run cancelled\b/.test(raw)
+      const rest = legacyCancelled
+        ? raw
+            .trim()
+            .replace(/^ERROR: Run cancelled\b/, '')
+            .trim()
+            .replace(/^\(no output\)$/, '')
+            .trim()
+        : ''
+      const interrupted = block.interrupted === true || legacyCancelled
       parts.push({
         kind: 'result',
         key,
-        text: block.content || '',
-        preview: shortText(block.content, 180),
-        isError: block.isError === true
+        text: legacyCancelled
+          ? rest
+            ? `已中断：用户暂停了这一轮，工具没有执行完。已产生的输出：\n\n${rest}`
+            : '已中断：用户暂停了这一轮，工具没有执行完，也没有输出。'
+          : raw,
+        preview: shortText(legacyCancelled ? '已中断：用户暂停了这一轮，工具没有执行完。' : raw, 180),
+        isError: block.isError === true && !interrupted,
+        interrupted
       })
     } else if (block.type === 'image') {
       parts.push({ kind: 'image', key, url: block.url || '' })
@@ -3200,7 +3224,13 @@ export default {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  /* dvh 跟着地址栏/安全区收缩，避免真机上 100vh 比可视区更高。 */
+  height: 100dvh;
   box-sizing: border-box;
+  /* 兜底：下面那些 flex-shrink: 0 的面板同时展开时可能仍然凑不满一屏。
+     没有这一句，超出的部分会跑到页面画布之外，露出 body 的底色——
+     浅色主题下就是用户看到的那块黑色空缺。 */
+  overflow: hidden;
 }
 .topbar {
   display: flex;
@@ -3373,7 +3403,10 @@ export default {
 }
 .messages {
   flex: 1;
-  min-height: 0;
+  /* 面板全部展开时给消息区留出一块能看见内容的高度（约两三条消息），
+     剩下的高度交给 .dock 内滚。96rpx 只有 48px，等于把对话挤没了。 */
+  min-height: 200rpx;
+  min-height: 25dvh;
   padding: 20rpx 24rpx 10rpx;
   box-sizing: border-box;
 }
@@ -3429,11 +3462,11 @@ export default {
   background: rgba(201, 146, 141, 0.1);
 }
 .system-bubble .msg-text {
-  color: #c9928d;
+  color: var(--danger);
   font-size: calc(24rpx * var(--font-scale));
 }
 .theme-light .system-bubble .msg-text {
-  color: #a15a55;
+  color: var(--danger);
 }
 .assistant-body {
   display: flex;
@@ -3507,10 +3540,10 @@ export default {
 }
 /* 系统消息的正文是暖灰色，链接跟着这一套但提亮一级，靠下划线强调可点。 */
 .system-bubble .msg-link {
-  color: #e8b3ae;
+  color: var(--danger);
 }
 .theme-light .system-bubble .msg-link {
-  color: #8a4a45;
+  color: var(--danger);
 }
 .assistant-text {
   color: var(--text);
@@ -3618,6 +3651,9 @@ export default {
 }
 .result-row.error .tool-icon {
   color: var(--danger);
+}
+.result-row.interrupted .tool-icon {
+  color: var(--dim);
 }
 .stream-status {
   display: flex;
@@ -4043,8 +4079,24 @@ export default {
 .pbtn:active:not([disabled]) {
   transform: scale(var(--btn-press-scale));
 }
-.todo-panel {
+/* 输入框上方的停靠面板区：高度不够时整体滚动，"待办"条目再多也不会把
+   输入框顶出屏幕、更不会把页面撑得超过一屏而露出 body 底色。 */
+.dock {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.dock > * {
   flex-shrink: 0;
+}
+.todo-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 auto;
   margin: 0 24rpx 12rpx;
   border-radius: 16rpx;
   background: var(--bg-elevated);
@@ -4053,6 +4105,7 @@ export default {
 }
 .todo-head {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   gap: 12rpx;
@@ -4076,7 +4129,7 @@ export default {
   padding: 0 10rpx;
   border-radius: 999rpx;
   background: rgba(152, 183, 158, 0.16);
-  color: #98b79e;
+  color: var(--ok);
   font-size: calc(20rpx * var(--font-scale));
   text-align: center;
 }
@@ -4092,7 +4145,7 @@ export default {
   padding: 0 10rpx;
   border-radius: 999rpx;
   background: rgba(201, 171, 124, 0.16);
-  color: #c9ab7c;
+  color: var(--warn);
   font-size: calc(19rpx * var(--font-scale));
   line-height: calc(30rpx * var(--font-scale));
 }
@@ -4157,7 +4210,7 @@ export default {
   word-break: break-all;
 }
 .plan-item.is-done .plan-mark {
-  color: #98b79e;
+  color: var(--ok);
 }
 .plan-item.is-done .plan-text {
   color: var(--dim);

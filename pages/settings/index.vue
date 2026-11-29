@@ -312,14 +312,20 @@
           v-for="option in themeOptions"
           :key="option.value"
           class="theme-option"
-          :class="{ active: store.themeMode === option.value }"
+          :class="{ active: store.themeMode === option.value, disabled: store.accent === 'custom' }"
           @click="chooseTheme(option.value)"
         >
           <text class="theme-name">{{ option.label }}</text>
           <text class="theme-check">{{ store.themeMode === option.value ? '✓' : '' }}</text>
         </view>
       </view>
-      <text class="hint">{{ t('「跟随系统」会随手机的深色/浅色模式自动切换。') }}</text>
+      <text class="hint">
+        {{
+          store.accent === 'custom'
+            ? t('自定义配色按页面底色自动决定深浅，先把配色切回预设才能选跟随系统 / 浅色 / 深色。')
+            : t('「跟随系统」会随手机的深色/浅色模式自动切换。')
+        }}
+      </text>
       <text class="section-label">{{ t('对比度') }}</text>
       <view class="theme-options">
         <view
@@ -385,6 +391,54 @@
         </view>
       </view>
       <text class="hint">{{ t('每套配色都会切换底色与主题色，深色和浅色各自适配。') }}</text>
+      <view v-if="store.accent === 'custom'" class="custom-theme">
+        <view class="custom-head">
+          <text class="section-label">{{ t('自定义颜色') }}</text>
+          <text class="custom-reset" @click="resetCustomColors">{{ t('恢复默认') }}</text>
+        </view>
+        <text class="custom-intro">
+          {{ t('点一项展开色板，也可以直接填 #RRGGBB；改动立刻生效，深浅叠色按你选的页面底色自动推算。') }}
+        </text>
+        <view v-for="group in customGroups" :key="group.id" class="custom-group">
+          <text class="custom-group-label">{{ group.label }}</text>
+          <view
+            v-for="field in group.fields"
+            :key="field.key"
+            class="custom-row"
+            :class="{ open: openColorKey === field.key }"
+            @click="toggleColorEditor(field.key)"
+          >
+            <view class="custom-row-head">
+              <view class="custom-dot" :style="{ background: customColor(field.key) }" />
+              <text class="custom-name">{{ field.label }}</text>
+              <text class="custom-value">{{ customColor(field.key) }}</text>
+            </view>
+            <view v-if="openColorKey === field.key" class="custom-editor">
+              <view class="custom-swatches">
+                <view
+                  v-for="swatch in field.swatches"
+                  :key="swatch"
+                  class="custom-swatch"
+                  :class="{ active: customColor(field.key) === swatch }"
+                  :style="{ background: swatch }"
+                  @click.stop="pickCustomColor(field.key, swatch)"
+                />
+              </view>
+              <view class="custom-hex">
+                <input
+                  class="custom-hex-input"
+                  :value="hexDraft"
+                  maxlength="7"
+                  placeholder="#RRGGBB"
+                  @input="onHexDraftInput"
+                  @confirm="applyHexDraft(field.key)"
+                />
+                <text class="custom-hex-apply" @click.stop="applyHexDraft(field.key)">{{ t('应用') }}</text>
+              </view>
+            </view>
+          </view>
+        </view>
+      </view>
       <text class="section-label">{{ t('按钮方案') }}</text>
       <view class="choice-grid scheme-grid">
         <view
@@ -575,6 +629,12 @@
       <text class="hint">
         {{ t('只影响这台手机上的缓存，不会改动电脑上的文件。') }}
       </text>
+    </view>
+
+    <!-- 通知：发信邮箱与「哪些事发信」从进化页的反思面板搬到这里，
+         它们是客户端偏好，不该藏在「进化 → 反思」里。 -->
+    <view v-if="activeSection === 'settings-notify'" id="settings-notify" class="notify-section">
+      <notify-panel :desktop-online="desktopOnline" />
     </view>
 
     <view v-if="activeSection === 'settings-update'" id="settings-about" class="card">
@@ -811,6 +871,7 @@ import AppDialog from '../../components/app-dialog/app-dialog.vue'
 import AppDialogHost from '../../components/app-dialog-host/app-dialog-host.vue'
 import AppPicker from '../../components/app-picker/app-picker.vue'
 import AppSheet from '../../components/app-sheet/app-sheet.vue'
+import NotifyPanel from '../../components/notify-panel/notify-panel.vue'
 import {
   USD_CNY_RATE,
   costCurrencyFor,
@@ -851,10 +912,12 @@ import {
   reconnect as reconnectClient,
   removeDevice,
   request,
+  resetCustomTheme,
   saveQuickCommands,
   setAccent,
   setButtonScheme,
   setContrast,
+  setCustomColor,
   setFontSize,
   setSaturation,
   setThemeMode,
@@ -880,21 +943,23 @@ import {
   sweepFileCache
 } from '../../lib/file-cache.js'
 import { isWebRuntime } from '../../lib/platform.js'
+import { CUSTOM_FIELDS, CUSTOM_GROUPS, normalizeHex, withDefaults } from '../../lib/theme-custom.js'
 
 export default {
-  components: { AppDialog, AppDialogHost, AppPicker, AppSheet },
+  components: { AppDialog, AppDialogHost, AppPicker, AppSheet, NotifyPanel },
   data() {
     return {
       phoneName: store.phoneName || '',
       deviceToRemove: null,
       unpairVisible: false,
       desktopInstallVisible: false,
-      // 按使用场景分组：设备和连接、更新、能力、模型、外观、帮助各成一区，
+      // 按使用场景分组：设备和连接、更新、能力、通知、模型、外观、帮助各成一区，
       // 关系近的卡片放进同一区，避免「电脑」和「连接」各拆一半。
       settingsNavItems: [
         { id: 'settings-connection', label: t("连接") },
         { id: 'settings-update', label: t("更新") },
         { id: 'settings-security', label: t("功能") },
+        { id: 'settings-notify', label: t("通知") },
         { id: 'settings-models', label: t("模型") },
         { id: 'settings-appearance', label: t("外观") },
         { id: 'settings-help', label: t("帮助") }
@@ -950,8 +1015,56 @@ export default {
           value: 'claude',
           label: t("暖白"),
           swatch: 'linear-gradient(135deg, #d97757 0 50%, #faf9f5 50% 100%)'
+        },
+        {
+          value: 'custom',
+          label: t("自定义"),
+          swatch: 'linear-gradient(135deg, #317754 0 25%, #344d93 25% 50%, #8f5932 50% 75%, #9f3c53 75% 100%)'
         }
       ],
+      // 自定义配色的分组与字段：文案直接写在这里用 t() 包住。
+      // 标签不走 theme-custom.js 里的中文常量，因为 i18n 检查靠扫描源码里的
+      // t('...') 字面量；写成 t(field.label) 会让这整批词条被当成「字典多余项」。
+      customGroups: (() => {
+        const groupLabels = {
+          surface: t('背景与层次'),
+          text: t('文字'),
+          accent: t('主色'),
+          status: t('状态色')
+        }
+        const fieldLabels = {
+          page: t('页面底色'),
+          surface: t('卡片'),
+          elevated: t('浮层卡片'),
+          surface2: t('次级块'),
+          surface3: t('内层块'),
+          input: t('输入框'),
+          text: t('正文'),
+          muted: t('次要文字'),
+          dim: t('弱化文字'),
+          accent: t('主色'),
+          accentInk: t('主色上的文字'),
+          ok: t('成功'),
+          warn: t('警告'),
+          danger: t('危险'),
+          knowledge: t('知识'),
+          file: t('文件'),
+          review: t('审阅')
+        }
+        return CUSTOM_GROUPS.map((group) => ({
+          id: group.id,
+          label: groupLabels[group.id],
+          fields: CUSTOM_FIELDS.filter((field) => field.group === group.id).map((field) => ({
+            key: field.key,
+            label: fieldLabels[field.key],
+            swatches: field.swatches
+          }))
+        }))
+      })(),
+      // 当前展开配色编辑的那一项；空串表示全部收起。
+      openColorKey: '',
+      // hex 输入框的草稿值，与已生效的值分开，避免输入一半就被当成无效值覆盖。
+      hexDraft: '',
       buttonSchemeOptions: [
         {
           value: 'accent',
@@ -1957,6 +2070,15 @@ export default {
       uni.showToast({ title: t("已保存"), icon: 'none' })
     },
     chooseTheme(mode) {
+      // 自定义配色下深浅由页面底色决定，注入的 !important 会盖掉 .theme-light。
+      // 不拦下来，用户点「浅色」会看到 class 换了但屏幕一点没变，当成开关坏了。
+      if (store.accent === 'custom') {
+        uni.showToast({
+          title: t('自定义配色按页面底色自动决定深浅，先把配色切回预设才能切换。'),
+          icon: 'none'
+        })
+        return
+      }
       setThemeMode(mode)
     },
     chooseFontSize(size) {
@@ -1979,6 +2101,45 @@ export default {
     },
     chooseAccent(value) {
       setAccent(value)
+      // 切到预设配色后，自定义面板会隐藏，收起展开状态避免下次回来还停在半开。
+      if (value !== 'custom') {
+        this.openColorKey = ''
+        this.hexDraft = ''
+      }
+    },
+    /**
+     * 某一项当前生效的颜色。
+     *
+     * 用 withDefaults 而不是「改过的值 || 深色默认值」：没改过的项会随页面
+     * 底色的明暗取深/浅基准，面板里显示的色值必须与实际渲染一致。
+     */
+    customColor(key) {
+      return withDefaults(store.customTheme)[key]
+    },
+    toggleColorEditor(key) {
+      this.openColorKey = this.openColorKey === key ? '' : key
+      this.hexDraft = this.openColorKey ? this.customColor(key) : ''
+    },
+    pickCustomColor(key, value) {
+      if (!setCustomColor(key, value)) return
+      this.hexDraft = normalizeHex(value)
+    },
+    onHexDraftInput(event) {
+      this.hexDraft = event && event.detail ? String(event.detail.value || '') : ''
+    },
+    applyHexDraft(key) {
+      const hex = normalizeHex(this.hexDraft)
+      if (!hex) {
+        uni.showToast({ title: t('请输入 #RRGGBB 格式的颜色'), icon: 'none' })
+        return
+      }
+      setCustomColor(key, hex)
+      this.hexDraft = hex
+    },
+    resetCustomColors() {
+      resetCustomTheme()
+      this.hexDraft = this.openColorKey ? this.customColor(this.openColorKey) : ''
+      uni.showToast({ title: t('已恢复默认配色'), icon: 'none' })
     },
     chooseLocale(value) {
       const changed = setLocaleSetting(value)
@@ -2059,6 +2220,11 @@ export default {
   padding: calc(var(--status-bar-height) + var(--settings-topbar-h) + 12rpx) 28rpx 80rpx;
   box-sizing: border-box;
 }
+/* 通知面板自带 .card（两张卡），外层只做容器，不再叠一层卡片背景。 */
+.notify-section {
+  display: flex;
+  flex-direction: column;
+}
 .topbar {
   position: fixed;
   top: 0;
@@ -2100,7 +2266,8 @@ export default {
 }
 .settings-nav-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* 七个分区：四列两行（4+3），再增分区只会多出下一行，不会挤成竖排。 */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12rpx;
 }
 .settings-nav-card {
@@ -2128,24 +2295,11 @@ export default {
   background: var(--accent-wash);
   color: var(--accent-soft);
 }
-.card {
-  background: var(--surface);
-  border-radius: 22rpx;
-  padding: 26rpx;
-  margin-bottom: 22rpx;
-}
 .card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16rpx;
-  margin-bottom: 16rpx;
-}
-.card-title {
-  display: block;
-  color: var(--text);
-  font-size: calc(28rpx * var(--font-scale));
-  font-weight: 600;
   margin-bottom: 16rpx;
 }
 .card-head .card-title {
@@ -2234,10 +2388,10 @@ export default {
   line-height: 1.55;
 }
 .hint.error {
-  color: #c9928d;
+  color: var(--danger);
 }
 .hint.warn {
-  color: #c9ab7c;
+  color: var(--warn);
 }
 .desktop-release {
   display: flex;
@@ -2246,7 +2400,7 @@ export default {
   margin-top: 16rpx;
   padding: 16rpx 18rpx;
   border-radius: 16rpx;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--bg-soft);
 }
 .desktop-release-version {
   color: var(--text-strong);
@@ -2278,7 +2432,7 @@ export default {
   margin-top: 16rpx;
   border-radius: 16rpx;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--bg-soft);
 }
 .model-resource-row {
   display: flex;
@@ -2321,7 +2475,7 @@ export default {
   font-size: calc(21rpx * var(--font-scale));
 }
 .model-resource-tag.warn {
-  color: #c9ab7c;
+  color: var(--warn);
 }
 .model-field {
   display: flex;
@@ -2414,7 +2568,7 @@ export default {
   gap: 4rpx;
   padding: 16rpx 18rpx;
   border-radius: 16rpx;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--bg-soft);
 }
 .billing-label {
   color: var(--dim);
@@ -2434,7 +2588,7 @@ export default {
 .billing-warn {
   display: block;
   margin-top: 12rpx;
-  color: #c9ab7c;
+  color: var(--warn);
   font-size: calc(22rpx * var(--font-scale));
   line-height: 1.55;
 }
@@ -2445,14 +2599,14 @@ export default {
   margin-top: 18rpx;
   border-radius: 16rpx;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--bg-soft);
 }
 .billing-section-title {
   display: block;
   padding: 12rpx 18rpx;
   color: var(--dim);
   font-size: calc(21rpx * var(--font-scale));
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--bg-soft);
 }
 .billing-account-row {
   display: flex;
@@ -2508,14 +2662,14 @@ export default {
   text-align: right;
 }
 .billing-account-value.warn {
-  color: #c9ab7c;
+  color: var(--warn);
   font-weight: 500;
 }
 .billing-models {
   margin-top: 16rpx;
   border-radius: 16rpx;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--bg-soft);
 }
 .billing-model-row {
   display: flex;
@@ -2618,6 +2772,11 @@ export default {
 }
 .theme-option.active {
   background: var(--accent-wash);
+}
+
+/* 自定义配色下深浅由页面底色决定，这组选项点了不会生效，降透明度说明。 */
+.theme-option.disabled {
+  opacity: 0.45;
 }
 .theme-name {
   color: var(--text);
@@ -2757,6 +2916,111 @@ export default {
   color: var(--accent-soft);
   font-size: calc(20rpx * var(--font-scale));
   text-align: center;
+}
+/* 自定义配色：一行一项，点开才露出色板与 hex 输入，默认收起避免一屏过长。 */
+.custom-theme {
+  margin-top: 10rpx;
+  padding: 18rpx;
+  border-radius: var(--card-radius-sm);
+  background: var(--bg-soft);
+}
+.custom-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.custom-head .section-label {
+  margin: 0;
+}
+.custom-reset {
+  color: var(--accent-soft);
+  font-size: calc(24rpx * var(--font-scale));
+}
+.custom-intro {
+  display: block;
+  margin-top: 8rpx;
+  color: var(--dim);
+  font-size: calc(21rpx * var(--font-scale));
+  line-height: 1.5;
+}
+.custom-group {
+  margin-top: 18rpx;
+}
+.custom-group-label {
+  display: block;
+  margin-bottom: 4rpx;
+  color: var(--muted);
+  font-size: calc(21rpx * var(--font-scale));
+  letter-spacing: 1rpx;
+}
+.custom-row {
+  padding: 12rpx 0;
+  border-bottom: 1rpx solid var(--line);
+}
+.custom-row-head {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+}
+.custom-dot {
+  width: 40rpx;
+  height: 40rpx;
+  flex: none;
+  border-radius: 20rpx;
+  box-shadow: inset 0 0 0 1rpx var(--line-strong);
+}
+.custom-name {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-size: calc(25rpx * var(--font-scale));
+}
+.custom-value {
+  color: var(--muted);
+  font-size: calc(21rpx * var(--font-scale));
+}
+.custom-editor {
+  margin-top: 14rpx;
+}
+.custom-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+}
+.custom-swatch {
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 16rpx;
+  box-shadow: inset 0 0 0 1rpx var(--line-strong);
+}
+.custom-swatch.active {
+  box-shadow: inset 0 0 0 3rpx var(--accent);
+}
+.custom-hex {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-top: 16rpx;
+}
+.custom-hex-input {
+  flex: 1;
+  min-width: 0;
+  height: 66rpx;
+  padding: 0 16rpx;
+  box-sizing: border-box;
+  border-radius: 14rpx;
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: calc(23rpx * var(--font-scale));
+}
+.custom-hex-apply {
+  flex: none;
+  padding: 0 22rpx;
+  line-height: 62rpx;
+  border-radius: 14rpx;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: calc(23rpx * var(--font-scale));
 }
 .scheme-grid .choice-card {
   flex: 0 0 calc(50% - 7rpx);

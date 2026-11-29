@@ -413,7 +413,7 @@
         </template>
       </view>
 
-      <!-- 四个页签的面板本体：每个面板自己拉数据，切回来会重建一次。 -->
+      <!-- 每个页签的面板本体：每个面板自己拉数据，切回来会重建一次。 -->
       <view v-else class="evo-panel">
         <self-check-panel v-if="activeTab === 'introspect'" />
         <module-check-panel v-else-if="activeTab === 'module-check'" />
@@ -423,7 +423,9 @@
           :model-options="sessionModelOptions"
           :models-loading="modelsLoading"
         />
+        <self-heal-panel v-else-if="activeTab === 'self-heal'" :desktop-online="connected" />
         <learning-panel v-else-if="activeTab === 'learning'" />
+        <evolve-loop-panel v-else-if="activeTab === 'loop'" />
       </view>
     </scroll-view>
 
@@ -505,10 +507,12 @@
 import AppDialog from '../../components/app-dialog/app-dialog.vue'
 import AppDialogHost from '../../components/app-dialog-host/app-dialog-host.vue'
 import AppSheet from '../../components/app-sheet/app-sheet.vue'
+import EvolveLoopPanel from '../../components/evolve-loop-panel/evolve-loop-panel.vue'
 import LearningPanel from '../../components/learning-panel/learning-panel.vue'
 import ModuleCheckPanel from '../../components/module-check-panel/module-check-panel.vue'
 import ReflectPanel from '../../components/reflect-panel/reflect-panel.vue'
 import SelfCheckPanel from '../../components/self-check-panel/self-check-panel.vue'
+import SelfHealPanel from '../../components/self-heal-panel/self-heal-panel.vue'
 import { relativeTime } from '../../lib/format.js'
 import { fuzzyFieldsScore } from '../../lib/fuzzy.js'
 import { modelOptionLabel } from '../../lib/model-label.js'
@@ -545,10 +549,12 @@ export default {
     AppDialog,
     AppDialogHost,
     AppSheet,
+    EvolveLoopPanel,
     LearningPanel,
     ModuleCheckPanel,
     ReflectPanel,
-    SelfCheckPanel
+    SelfCheckPanel,
+    SelfHealPanel
   },
   data() {
     return {
@@ -588,7 +594,9 @@ export default {
         { id: 'introspect', label: t('内视') },
         { id: 'module-check', label: t('模块自检') },
         { id: 'reflect', label: t('反思') },
-        { id: 'learning', label: t('探索学习') }
+        { id: 'self-heal', label: t('自愈记录') },
+        { id: 'learning', label: t('探索学习') },
+        { id: 'loop', label: t('自升级循环') }
       ]
     },
     modelResources() {
@@ -1604,7 +1612,7 @@ export default {
   margin-top: 8rpx;
 }
 .evo-hint.warn {
-  color: #c9ab7c;
+  color: var(--warn);
 }
 .evo-hint.error {
   color: var(--danger);

@@ -22,6 +22,8 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const read = (relative) => fs.readFileSync(path.join(ROOT, relative), 'utf8')
 
 const panel = read('components/reflect-panel/reflect-panel.vue')
+// 发信邮箱与「哪些事发信」已从反思面板搬进设置 →「通知」：断言跟着代码走。
+const notify = read('components/notify-panel/notify-panel.vue')
 const store = read('store/index.js')
 const settings = read('pages/settings/index.vue')
 const evolution = read('pages/evolution/index.vue')
@@ -64,7 +66,8 @@ test('断言手机端不自行执行反思，只发请求', () => {
   // 反思要读写工作区、调用模型，手机端不该自己拼提示词或写报告文件。
   assert.ok(!panel.includes('reflectEnabled'), '面板不应自己拼设置字段名')
   assert.ok(panel.includes('loadReflect'), '面板首次进入要拉状态')
-  assert.ok(panel.includes('syncMailDraft'), '面板要把电脑端邮件配置灌进草稿')
+  assert.ok(notify.includes('syncMailDraft'), '通知面板要把电脑端邮件配置灌进草稿')
+  assert.ok(!panel.includes('saveMail'), '反思面板不应再保留邮箱保存逻辑')
 })
 
 test('问题域表与电脑端同序同 id', { skip: skipCross }, () => {
@@ -177,21 +180,21 @@ test('间隔档位在电脑端允许范围内，且包含默认的 12 小时', {
 })
 
 test('授权码只写不读，留空表示不修改', () => {
-  assert.ok(panel.includes('smtpPassword: \'\''), '草稿里的授权码必须留空')
-  assert.ok(panel.includes('if (password) patch.smtpPassword = password'), '留空时不应提交授权码')
-  assert.ok(panel.includes('settings.hasPassword'), '要能提示「已保存」')
-  assert.ok(panel.includes('secretVisible'), '授权码要能临时显示')
+  assert.ok(notify.includes('smtpPassword: \'\''), '草稿里的授权码必须留空')
+  assert.ok(notify.includes('if (password) patch.smtpPassword = password'), '留空时不应提交授权码')
+  assert.ok(notify.includes('settings.hasPassword'), '要能提示「已保存」')
+  assert.ok(notify.includes('secretVisible'), '授权码要能临时显示')
   assert.ok(
-    panel.includes(':password="!secretVisible"'),
+    notify.includes(':password="!secretVisible"'),
     '授权码输入框默认应是密码框'
   )
 })
 
 test('保存邮件前先就地校验端口和收件地址', () => {
-  const body = panel.slice(panel.indexOf('async saveMail()'))
+  const body = notify.slice(notify.indexOf('async saveMail()'))
   assert.ok(body.includes("port < 1 || port > 65535"), '没有校验端口范围')
   assert.ok(body.includes("!emailTo.includes('@')"), '没有校验收件地址')
-  assert.ok(!panel.includes('smtpPassword: this.mail.smtpPassword,'), '授权码不能进默认补丁')
+  assert.ok(!notify.includes('smtpPassword: this.mail.smtpPassword,'), '授权码不能进默认补丁')
 })
 
 test('电脑端注册了 reflect 域，并对未知方法报错', { skip: skipCross }, () => {
@@ -213,20 +216,24 @@ test('进化页挂上了反思面板，设置页只留进「进化」页的入�
   assert.ok(locale.includes('"启用反思": "Enable reflection"'))
 })
 
-test('邮件拆成「邮箱配置」与「通知配置」两块，通知项由电脑端下发', () => {
-  assert.ok(panel.includes("t('邮箱配置')"), '缺少邮箱配置分区')
-  assert.ok(panel.includes("t('通知配置')"), '缺少通知配置分区')
+test('邮件拆成「发信邮箱」与「通知哪些事」两块，通知项由电脑端下发', () => {
+  assert.ok(notify.includes("t('发信邮箱')"), '缺少发信邮箱分区')
+  assert.ok(notify.includes("t('通知哪些事')"), '缺少通知哪些事分区')
   // 事件目录不写死在手机端：电脑端下发 notifyCatalog，数组顺序就是推荐优先级。
-  assert.ok(panel.includes('settings?.notifyCatalog'), '面板没有读电脑端下发的通知目录')
-  assert.ok(panel.includes('v-for="(entry, index) in notifyCatalog"'), '通知项没有按目录顺序渲染')
-  assert.ok(panel.includes('{{ index + 1 }}.'), '通知项没有显示推荐序号')
-  assert.ok(panel.includes('notifyHint(entry)'), '通知项没有显示说明文字')
-  assert.ok(panel.includes('isNotifyOn(entry.id)'), '通知项没有反映当前勾选状态')
-  assert.ok(panel.includes('@click="toggleNotifyEvent(entry.id)"'), '通知项不能单独开关')
-  assert.ok(panel.includes('patch({ notifyEmailEvents: next })'), '勾选结果没有提交给电脑端')
-  assert.ok(panel.includes('notifyEmailEnabled'), '缺少邮件通知总开关')
-  assert.ok(!panel.includes('notifyCatalog: ['), '事件目录不能写死在手机端')
-  assert.ok(!panel.includes('toggleMail()'), '旧的单个邮件开关应已移除')
+  assert.ok(notify.includes('settings?.notifyCatalog'), '面板没有读电脑端下发的通知目录')
+  assert.ok(notify.includes('v-for="(entry, index) in notifyCatalog"'), '通知项没有按目录顺序渲染')
+  assert.ok(notify.includes('{{ index + 1 }}.'), '通知项没有显示推荐序号')
+  assert.ok(notify.includes('notifyHint(entry)'), '通知项没有显示说明文字')
+  assert.ok(notify.includes('isNotifyOn(entry.id)'), '通知项没有反映当前勾选状态')
+  assert.ok(notify.includes('@click="toggleNotifyEvent(entry.id)"'), '通知项不能单独开关')
+  assert.ok(notify.includes('patch({ notifyEmailEvents: next })'), '勾选结果没有提交给电脑端')
+  assert.ok(notify.includes('notifyEmailEnabled'), '缺少邮件通知总开关')
+  assert.ok(!notify.includes('notifyCatalog: ['), '事件目录不能写死在手机端')
+  assert.ok(!notify.includes('toggleMail()'), '旧的单个邮件开关应已移除')
+  // 设置页把两卡合成一项「通知」，进化页不再留入口。
+  assert.ok(settings.includes("id: 'settings-notify'"), '设置目录缺少通知分区')
+  assert.ok(settings.includes('<notify-panel'), '设置页没有挂通知面板')
+  assert.ok(!panel.includes('openNotifySettings'), '反思面板不应再引导去配置通知')
 })
 
 test('电脑端把通知目录与开关一起下发给手机端', { skip: skipCross }, () => {
@@ -238,11 +245,10 @@ test('电脑端把通知目录与开关一起下发给手机端', { skip: skipCr
 
 test('分区文案都有英文翻译，旧的分区键已删', () => {
   for (const key of [
-    '邮箱配置',
-    '通知配置',
+    '发信邮箱',
+    '通知哪些事',
     '收件人、SMTP 登录名和发件人都是这一个地址，也就是自己发给自己。',
     '开启就通知，关闭就不通知；列表按推荐优先级排序。',
-    '共 {v1} 类通知，已选 {v2} 类。未勾选的事件不会发信。',
     '这台电脑的 Pilot 版本较旧，请在电脑端的「邮箱配置 → 通知配置」里设置。',
     '保存邮箱配置'
   ]) {

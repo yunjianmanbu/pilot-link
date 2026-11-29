@@ -1,5 +1,5 @@
 <template>
-  <view class="page pair-page" :class="[{ 'theme-light': store.theme === 'light' }, 'accent-' + store.accent, 'btn-scheme-' + store.buttonScheme, 'font-' + store.fontSize, 'contrast-' + store.contrast, 'saturation-' + store.saturation]">
+  <view class="page pair-page content-page" :class="[{ 'theme-light': store.theme === 'light' }, 'accent-' + store.accent, 'btn-scheme-' + store.buttonScheme, 'font-' + store.fontSize, 'contrast-' + store.contrast, 'saturation-' + store.saturation]">
     <view v-if="addMode" class="topbar">
       <view class="back" @click="goBack"><view class="back-arrow"></view></view>
       <text class="title">{{ t('添加电脑') }}</text>
@@ -235,33 +235,6 @@ export default {
 </script>
 
 <style>
-.pair-page {
-  /* 自定义导航栏：为系统状态栏留出高度，H5 下变量为 0。 */
-  padding: calc(var(--status-bar-height) + 20rpx) 28rpx 80rpx;
-  box-sizing: border-box;
-}
-/* 与设置页、更新页保持同一套标题栏样式。 */
-.topbar {
-  display: flex;
-  align-items: center;
-  gap: 12rpx;
-  padding: 10rpx 0 26rpx;
-}
-.back {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 56rpx;
-  height: 56rpx;
-  margin-right: 2rpx;
-  color: var(--accent-soft);
-  flex-shrink: 0;
-}
-.title {
-  color: var(--text-strong);
-  font-size: calc(36rpx * var(--font-scale));
-  font-weight: 650;
-}
 .pair-head {
   display: flex;
   flex-direction: column;
@@ -287,19 +260,6 @@ export default {
   font-size: calc(26rpx * var(--font-scale));
   line-height: 1.6;
   text-align: center;
-}
-.card {
-  background: var(--surface);
-  border-radius: 24rpx;
-  padding: 30rpx;
-  margin-bottom: 24rpx;
-}
-.card-title {
-  display: block;
-  color: var(--text);
-  font-size: calc(30rpx * var(--font-scale));
-  font-weight: 600;
-  margin-bottom: 24rpx;
 }
 .paired-card {
   display: flex;
@@ -393,12 +353,12 @@ export default {
   padding: 20rpx 24rpx;
   border-radius: 16rpx;
   background: rgba(201, 146, 141, 0.12);
-  color: #c9928d;
+  color: var(--danger);
   font-size: calc(25rpx * var(--font-scale));
   line-height: 1.55;
 }
 .theme-light .error-box {
-  color: #a15a55;
+  color: var(--danger);
 }
 .tips {
   display: flex;

@@ -15,6 +15,10 @@
           <!-- 深浅模式最常用，放到首页顶栏；「跟随系统」三态仍在设置的「外观」里。 -->
           <text class="action" @click="toggleTheme">{{ themeToggleLabel }}</text>
           <text class="action" @click="openSettings">{{ t('设置') }}</text>
+          <!-- 进化（反思、内视、自检、学习）占据顶栏最右这一格：以前这里是刷新/下拉
+               刷新的固定位置，用户拇指默认往这里摸。它是每天都要看一眼的东西，
+               不该藏在设置 → 功能 → 进化三级里，也不该跟「设置」挤在左边。 -->
+          <text class="action" @click="openEvolution">{{ t('进化') }}</text>
         </view>
       </view>
 
@@ -1480,6 +1484,9 @@ export default {
     openSettings() {
       uni.navigateTo({ url: '/pages/settings/index' })
     },
+    openEvolution() {
+      uni.navigateTo({ url: '/pages/evolution/index' })
+    },
     openUpdate() {
       // 所有更新状态都进独立更新页：进度条、重试/取消与浏览器下载集中展示。
       if (this.updateState.status === 'idle' || this.updateState.status === 'done') {
@@ -2246,6 +2253,7 @@ export default {
 }
 .topbar-actions {
   display: flex;
+  align-items: center;
   gap: 14rpx;
   flex-shrink: 0;
 }
@@ -2264,6 +2272,8 @@ export default {
   font-size: var(--btn-font-sm);
   font-weight: 500;
   line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
   box-shadow: var(--control-shadow);
 }
 .action:active {

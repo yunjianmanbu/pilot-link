@@ -345,7 +345,7 @@ test('手机端可以从内置源码开启改造对话', { skip: skipCross }, ()
   assert.ok(chat.includes('store.newChat.prompt = '), '开场白没有在预填后清掉')
 
   // 桌面端同样有“聊源码改造”入口，并打开一个新对话。
-  const panel = readClient('src/renderer/src/components/EvolutionPanel.tsx')
+  const panel = readClient('src/renderer/src/components/SourceEvolutionPanel.tsx')
   const app = readClient('src/renderer/src/App.tsx')
   assert.ok(panel.includes('onChatSelfSource'), '桌面端缺少聊源码改造回调')
   assert.ok(panel.includes('t("和 Pilot 聊源码改造")'), '桌面端缺少聊源码改造入口')

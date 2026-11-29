@@ -355,19 +355,6 @@ export default {
   font-size: calc(23rpx * var(--font-scale));
   font-weight: 600;
 }
-.card {
-  background: var(--surface);
-  border-radius: 22rpx;
-  padding: 26rpx;
-  margin-bottom: 22rpx;
-}
-.card-title {
-  display: block;
-  color: var(--text);
-  font-size: calc(28rpx * var(--font-scale));
-  font-weight: 600;
-  margin-bottom: 14rpx;
-}
 .progress-head {
   display: flex;
   align-items: baseline;
@@ -398,10 +385,10 @@ export default {
   transition: width 0.25s ease;
 }
 .progress-card.ready .progress-fill {
-  background: linear-gradient(90deg, #98b79e, #98b79e);
+  background: linear-gradient(90deg, var(--ok), var(--ok));
 }
 .progress-card.error .progress-fill {
-  background: linear-gradient(90deg, #c9928d, #c9928d);
+  background: linear-gradient(90deg, var(--danger), var(--danger));
 }
 .progress-meta {
   display: block;

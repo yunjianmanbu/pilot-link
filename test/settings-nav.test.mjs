@@ -5,9 +5,9 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
 /**
- * 设置页按使用场景分区：设备和连接、更新、能力、模型、外观、帮助。
+ * 设置页按使用场景分区：设备和连接、更新、能力、通知、模型、外观、帮助。
  * 目录每一项都要直接显示对应分区的卡片（v-if），不靠滚动定位；
- * 同时保持标题栏固定、六个目录卡片三列两行等宽。
+ * 同时保持标题栏固定、七个目录卡片在同一张网格里等宽。
  */
 const here = dirname(fileURLToPath(import.meta.url))
 const source = readFileSync(join(here, '..', 'pages', 'settings', 'index.vue'), 'utf8')
@@ -18,13 +18,15 @@ const navEnd = source.indexOf(']', navStart)
 const navBlock = source.slice(navStart, navEnd)
 const navIds = [...navBlock.matchAll(/id: '([^']+)'/g)].map((match) => match[1])
 
-/** 每个分区应有的卡片数：关系近的卡片放进同一区，覆盖设置页全部 14 张卡片。
+/** 每个分区应有的卡片数：关系近的卡片放进同一区，覆盖设置页全部 15 张卡片。
  * 反思、内视、模块自检、探索学习统一在「进化」页的页签里，设置页不再单独建分区。
+ * 通知分区是一个容器（内含发信邮箱与「通知哪些事」两张卡），对设置页只算一张。
  */
 const expectedCards = {
   'settings-connection': 3,
   'settings-update': 2,
   'settings-security': 3,
+  'settings-notify': 1,
   'settings-models': 2,
   'settings-appearance': 2,
   'settings-help': 2
@@ -48,8 +50,8 @@ function sectionBlocks(id) {
   return blocks.join('\n')
 }
 
-test('设置目录按场景分为六个分区', () => {
-  assert.equal(navIds.length, 6, '设置目录应有六个分区')
+test('设置目录按场景分为七个分区', () => {
+  assert.equal(navIds.length, 7, '设置目录应有七个分区')
   assert.deepEqual(navIds, Object.keys(expectedCards))
 })
 
@@ -71,7 +73,7 @@ test('设置目录每一项都能直接切换到对应分区', () => {
 })
 
 test('每个分区的卡片数量符合分组，且覆盖全部卡片', () => {
-  assert.equal(cardMatches.length, 14, '设置页应有 14 张卡片')
+  assert.equal(cardMatches.length, 15, '设置页应有 15 张卡片')
   for (const [id, count] of Object.entries(expectedCards)) {
     const actual = cardMatches.filter((match) => match[1] === id).length
     assert.equal(actual, count, `分区 ${id} 的卡片数量不符`)

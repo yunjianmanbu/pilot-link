@@ -1,5 +1,5 @@
 <template>
-  <view class="page manual-page" :class="[{ 'theme-light': store.theme === 'light' }, 'accent-' + store.accent, 'btn-scheme-' + store.buttonScheme, 'font-' + store.fontSize, 'contrast-' + store.contrast, 'saturation-' + store.saturation]">
+  <view class="page manual-page content-page" :class="[{ 'theme-light': store.theme === 'light' }, 'accent-' + store.accent, 'btn-scheme-' + store.buttonScheme, 'font-' + store.fontSize, 'contrast-' + store.contrast, 'saturation-' + store.saturation]">
     <view class="topbar">
       <view class="back" @click="back"><view class="back-arrow"></view></view>
       <text class="title">{{ t('使用手册') }}</text>
@@ -72,31 +72,6 @@ export default {
 </script>
 
 <style>
-.manual-page {
-  padding: calc(var(--status-bar-height) + 20rpx) 28rpx 80rpx;
-  box-sizing: border-box;
-}
-.topbar {
-  display: flex;
-  align-items: center;
-  gap: 16rpx;
-  margin-bottom: 24rpx;
-}
-.back {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 56rpx;
-  height: 56rpx;
-  margin-right: 2rpx;
-  color: var(--accent-soft);
-  flex-shrink: 0;
-}
-.title {
-  color: var(--text-strong);
-  font-size: calc(36rpx * var(--font-scale));
-  font-weight: 650;
-}
 .manual-hero {
   padding: 8rpx 4rpx 22rpx;
 }
