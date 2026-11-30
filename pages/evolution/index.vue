@@ -3,13 +3,26 @@
     <view class="evo-topbar">
       <view class="evo-back" @click="back"><view class="back-arrow"></view></view>
       <text class="evo-title">{{ t('进化') }}</text>
-      <text class="evo-refresh" :class="{ disabled: store.evolutionLoading }" @click="refreshNow">
+      <text
+        v-if="evolutionHost"
+        class="evo-refresh"
+        :class="{ disabled: store.evolutionLoading }"
+        @click="refreshNow"
+      >
         {{ store.evolutionLoading ? t('刷新中…') : t('刷新') }}
       </text>
     </view>
 
+    <!-- 产品版电脑没有自进化：不显示页签、不发请求，只留一句说明。 -->
+    <view v-if="!evolutionHost" class="evo-empty evo-host-absent">
+      <text class="evo-empty-title">{{ t('这台电脑是产品版，没有自进化功能') }}</text>
+      <text class="evo-empty-hint">
+        {{ t('自进化只在开发版提供；需要时可在电脑端换成开发版（Pilot Dev）后再连接。') }}
+      </text>
+    </view>
+
     <!-- 自进化相关的能力不再各开一页：内视 / 模块自检 / 反思 / 探索学习都在这一页靠页签切换。 -->
-    <view class="evo-tabs">
+    <view v-if="evolutionHost" class="evo-tabs">
       <view
         v-for="tab in tabs"
         :key="tab.id"
@@ -22,6 +35,7 @@
     </view>
 
     <scroll-view
+      v-if="evolutionHost"
       class="evo-scroll"
       scroll-y
       refresher-enabled
@@ -521,6 +535,7 @@ import { t } from '../../lib/i18n.js'
 import {
   applySystemBars,
   evolutionAction,
+  evolutionHostAvailable,
   init,
   loadEvolutionPersonal,
   onAppShow,
@@ -587,6 +602,11 @@ export default {
     },
     connected() {
       return store.agentOnline
+    },
+    // 产品版电脑（capabilities.evolution = false）没有整套自进化：页面只给空态，
+    // null（还没握手）仍按可用处理，避免开场先闪一下「没有自进化」。
+    evolutionHost() {
+      return evolutionHostAvailable()
     },
     tabs() {
       return [
@@ -711,10 +731,10 @@ export default {
         ''
       if (path) store.evolutionWorkspace = path
     }
-    if (this.activeTab === 'evolution') {
+    if (this.activeTab === 'evolution' && this.evolutionHost) {
       void this.refreshNow()
       this.startPolling()
-    } else if (this.activeTab === 'reflect') {
+    } else if (this.activeTab === 'reflect' && this.evolutionHost) {
       void this.loadModels()
     }
   },
@@ -767,12 +787,15 @@ export default {
       uni.navigateBack({ delta: 1 })
     },
     async refreshNow() {
+      // 产品版电脑不会挂载 evolution.* 处理器：请求省掉，也不把失败写成错误。
+      if (!this.evolutionHost) return
       await Promise.all([
         refreshEvolution(true),
         loadEvolutionPersonal(Boolean(store.evolutionPersonal))
       ])
     },
     async refreshPersonal() {
+      if (!this.evolutionHost) return
       await loadEvolutionPersonal(true)
     },
     async onPullRefresh() {
@@ -791,6 +814,7 @@ export default {
     },
     startPolling() {
       this.stopPolling()
+      if (!this.evolutionHost) return
       this.pollTimer = setInterval(() => {
         if (store.evolution?.busy) void refreshEvolution(true)
         if (store.evolutionPersonalBusy) void loadEvolutionPersonal(true)

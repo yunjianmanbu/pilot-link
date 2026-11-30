@@ -17,8 +17,9 @@
           <text class="action" @click="openSettings">{{ t('设置') }}</text>
           <!-- 进化（反思、内视、自检、学习）占据顶栏最右这一格：以前这里是刷新/下拉
                刷新的固定位置，用户拇指默认往这里摸。它是每天都要看一眼的东西，
-               不该藏在设置 → 功能 → 进化三级里，也不该跟「设置」挤在左边。 -->
-          <text class="action" @click="openEvolution">{{ t('进化') }}</text>
+               不该藏在设置 → 功能 → 进化三级里，也不该跟「设置」挤在左边。
+               产品版电脑（capabilities.evolution = false）没有这套能力，整格不出现。 -->
+          <text v-if="evolutionHost" class="action" @click="openEvolution">{{ t('进化') }}</text>
         </view>
       </view>
 
@@ -706,6 +707,7 @@ import {
   browseWorkspaceFolders,
   createWorkspace,
   deleteSession,
+  evolutionHostAvailable,
   forkSession,
   hydrateScheduledCache,
   init,
@@ -794,6 +796,10 @@ export default {
   computed: {
     store() {
       return store
+    },
+    // 产品版电脑不提供自进化：顶栏的「进化」入口整格隐藏（null=还没握手，按可用处理）。
+    evolutionHost() {
+      return evolutionHostAvailable()
     },
     deviceName() {
       return store.deviceName || store.pairing?.deviceName || t("我的电脑")

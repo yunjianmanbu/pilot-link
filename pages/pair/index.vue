@@ -22,6 +22,7 @@
       <button v-if="!webRuntime" class="btn primary big block" :disabled="store.pairBusy" @click="scan">
         {{ store.pairBusy ? t('正在配对…') : t('扫描电脑上的二维码') }}
       </button>
+      <text v-if="!webRuntime" class="muted center">{{ t('扫不上？点电脑上二维码旁边的小字放大，或把电脑上的配对链接复制过来，粘贴到下面。') }}</text>
       <text v-else class="muted">{{ t('浏览器里不能直接调摄像头扫码，把电脑上的配对链接粘贴到下方即可。') }}</text>
 
       <view class="divider"><text>{{ t('或粘贴配对链接') }}</text></view>
@@ -136,9 +137,11 @@ export default {
             // ignore
           }
         }
+        return true
       } catch (error) {
         this.preview = null
         this.error = error?.message || String(error)
+        return false
       }
     },
     scan() {
@@ -154,7 +157,10 @@ export default {
               return
             }
             this.link = text
-            this.applyLink(text)
+            // 扫码成功后直接开始配对：原来还要再点一次「开始配对」，中间没有
+            // 任何需要用户决定的信息，多一步只多一个放弃点。配对仍要电脑端确认，
+            // 失败时 preview 留在页面上，可以改手机名后重试。
+            if (this.applyLink(text)) void this.confirm()
           },
           fail: (error) => {
             this.error = error?.errMsg?.includes('cancel')

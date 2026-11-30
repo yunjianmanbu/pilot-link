@@ -9,7 +9,7 @@
     <view id="settings-nav" class="settings-nav">
       <view class="settings-nav-grid">
         <view
-          v-for="item in settingsNavItems"
+          v-for="item in navItems"
           :key="item.id"
           class="settings-nav-card"
           :class="{ active: activeSection === item.id }"
@@ -573,12 +573,12 @@
       <view class="card-actions">
         <button class="btn ghost small-btn" @click="openTools">{{ t('查看工具清单') }}</button>
         <button class="btn ghost small-btn" @click="openQuick">{{ t('编辑快捷指令') }}</button>
-        <button class="btn ghost small-btn" @click="openEvolution">{{ t('进化') }}</button>
+        <button v-if="evolutionHost" class="btn ghost small-btn" @click="openEvolution">{{ t('进化') }}</button>
       </view>
       <text class="hint">
         {{ t('只读展示；沙箱、权限和工具启停仍在电脑端设置。') }}
       </text>
-      <text class="hint">
+      <text v-if="evolutionHost" class="hint">
         {{ t('内视、模块自检、反思与探索学习都在「进化」页的页签里。') }}
       </text>
     </view>
@@ -632,8 +632,13 @@
     </view>
 
     <!-- 通知：发信邮箱与「哪些事发信」从进化页的反思面板搬到这里，
-         它们是客户端偏好，不该藏在「进化 → 反思」里。 -->
-    <view v-if="activeSection === 'settings-notify'" id="settings-notify" class="notify-section">
+         它们是客户端偏好，不该藏在「进化 → 反思」里。
+         读写仍然走反思设置接口，所以产品版电脑（没有反思能力）这个分区不出现。 -->
+    <view
+      v-if="activeSection === 'settings-notify' && evolutionHost"
+      id="settings-notify"
+      class="notify-section"
+    >
       <notify-panel :desktop-online="desktopOnline" />
     </view>
 
@@ -903,6 +908,7 @@ import {
   applySystemBars,
   checkDesktopUpdate,
   downloadDesktopUpdate,
+  evolutionHostAvailable,
   init,
   installDesktopUpdate,
   loadQuickCommands,
@@ -1132,6 +1138,18 @@ export default {
   computed: {
     store() {
       return store
+    },
+    // 产品版电脑没有自进化：工具区里的「进化」按钮与相关提示一并隐藏。
+    evolutionHost() {
+      return evolutionHostAvailable()
+    },
+    /**
+     * 目录里要去掉「通知」分区：它读写的是反思设置（reflect.*），产品版电脑
+     * 根本不挂载这组处理器，留着只会显出一块空白加报错。
+     */
+    navItems() {
+      if (this.evolutionHost) return this.settingsNavItems
+      return this.settingsNavItems.filter((item) => item.id !== 'settings-notify')
     },
     /** 网页版（H5 / PWA）：后台保活、本地文件缓存、APK 更新都不存在，入口要换。 */
     webRuntime() {
@@ -1550,6 +1568,13 @@ export default {
       if (online) {
         void this.loadBilling(false)
         void this.loadModels()
+      }
+    },
+    // 切到产品版电脑时「通知」分区会消失：当前正停在那里的话退回「连接」，
+    // 否则页面会停在一块已经不存在的空白上。
+    evolutionHost(available) {
+      if (!available && this.activeSection === 'settings-notify') {
+        this.activeSection = 'settings-connection'
       }
     }
   },

@@ -27,6 +27,7 @@ import { normalizePlan } from '../lib/plan.js'
 import { decideTailSync } from '../lib/tail-sync.js'
 import { earlierContinue } from '../lib/history-page.js'
 import { classifyListAllFailure } from '../lib/scheduled-overview.js'
+import { isEvolutionNoticeTopic } from '../lib/evolution-topics.js'
 import { keepLinkAlive, releaseLinkKeepAlive } from '../lib/background-link.js'
 import {
   BG_HIDE_KEY,
@@ -131,6 +132,9 @@ export const store = reactive({
   // null 表示还没探测过；false 表示电脑端确实不认识 update.* 操作（旧版）。
   desktopUpdateSupported: null,
   // 手机端自进化面板：所选工作区、状态快照、个人源码状态。
+  // evolutionHost = 这台电脑是否提供自进化：产品版发 false，整套入口与通知都
+  // 不出现；null 表示还没拿到 device.info（无值时不隐藏，避免握手期间闪一下）。
+  evolutionHost: null,
   evolution: null,
   evolutionLoading: false,
   evolutionError: '',
@@ -1457,6 +1461,8 @@ export function onEvent(event) {
     }
     case 'notice':
       if (event.message) {
+        // 产品版电脑没有进化入口：进化类主题即使漏过电脑端也不入通知。
+        if (!evolutionHostAvailable() && isEvolutionNoticeTopic(event.topic)) break
         toast(String(event.message), event.level === 'error' ? 'none' : 'none', 3000)
       }
       break
@@ -1464,11 +1470,11 @@ export function onEvent(event) {
       break
     case 'profile.changed':
     case 'evolution.changed':
-      if (store.evolution) void refreshEvolution(true)
+      if (store.evolution && evolutionHostAvailable()) void refreshEvolution(true)
       break
     case 'evolve.changed':
       // 循环在电脑端跑，这里只重拉候选状态；没打开过这一块就不去拉。
-      if (store.evolve) void refreshEvolve(true)
+      if (store.evolve && evolutionHostAvailable()) void refreshEvolve(true)
       break
     case 'settings.changed':
       if (event.settings && store.evolution) {
@@ -1555,6 +1561,17 @@ function unsupportedEvolution(error) {
   return message.includes('不支持该操作') || message.includes('不支持手机控制自进化')
 }
 
+/**
+ * 这台电脑是否提供自进化。
+ *
+ * 产品版电脑的 `device.info` 会报 `capabilities.evolution = false`：进化页、
+ * 会话与设置里的入口、通知面板里的进化项全部隐藏。`null`（还没握手）
+ * 按「可能提供」处理，否则每次开场都会先闪一下。
+ */
+export function evolutionHostAvailable() {
+  return store.evolutionHost !== false
+}
+
 /** 当前自进化面板对应的工作区；优先用户手选，其次当前会话。 */
 export function evolutionWorkspacePath() {
   return (
@@ -1572,6 +1589,12 @@ export function evolutionWorkspacePath() {
  */
 export async function refreshEvolution(force = false) {
   if (!client?.isConnected()) return null
+  // 产品版电脑没有自进化：不发请求，也不把「不支持」当成错误提示。
+  if (!evolutionHostAvailable()) {
+    store.evolution = null
+    store.evolutionError = ''
+    return null
+  }
   const path = evolutionWorkspacePath()
   if (!path) {
     store.evolution = null
@@ -1635,6 +1658,12 @@ export function setEvolutionWorkspace(path) {
 /** 个人源码状态：版本、官方更新合并与贡献包。 */
 export async function loadEvolutionPersonal(force = false) {
   if (!client?.isConnected()) return null
+  // 产品版电脑没有自进化：请求省下，也不把「电脑端不支持」记成错误提示。
+  if (!evolutionHostAvailable()) {
+    store.evolutionPersonal = null
+    store.evolutionPersonalError = ''
+    return null
+  }
   if (!force && store.evolutionPersonal) return store.evolutionPersonal
   const seq = ++evolutionPersonalSeq
   store.evolutionPersonalLoading = true
@@ -1796,6 +1825,7 @@ let evolveRefreshPromise = null
 
 export async function refreshEvolve(force = false) {
   if (!client?.isConnected()) return null
+  if (!evolutionHostAvailable()) return null
   if (!force && store.evolve) return store.evolve
   if (evolveRefreshPromise) return evolveRefreshPromise
   store.evolveLoading = true
@@ -2078,6 +2108,11 @@ async function refreshAgentInfo() {
       store.deviceName = data.deviceName
     }
     store.agentVersion = typeof data?.appVersion === 'string' ? data.appVersion : ''
+    // 产品版电脑关掉了整套自进化：能力位只在那里由电脑端明确报出。
+    // 读不到（旧版电脑端没有该字段）与「没开」要分开：只认明确的 false。
+    if (data && typeof data === 'object' && data.capabilities) {
+      store.evolutionHost = data.capabilities.evolution !== false
+    }
   } catch {
     // ignore
   }
@@ -2948,6 +2983,8 @@ function resetSessionState() {
   store.evolutionWorkspace = ''
   store.evolutionAction = ''
   store.evolutionSupported = null
+  // 换电脑后能力位重新未知：旧电脑是产品版的结论不能带到新电脑上。
+  store.evolutionHost = null
   store.evolutionPersonal = null
   store.evolutionPersonalHasKey = false
   store.evolutionPersonalLoading = false

@@ -32,8 +32,9 @@ const expectedCards = {
   'settings-help': 2
 }
 
-// 卡片可以由运行时条件再收窄（例如网页版没有「文件缓存」），分组只看 activeSection。
-const cardMatches = [...source.matchAll(/<view v-if="activeSection === '([^']+)'[^"]*"/g)]
+// 卡片可以由运行时条件再收窄（例如网页版没有「文件缓存」，产品版没有「通知」），
+// 分组只看 activeSection。属性可以换行写，所以 `<view` 与 `v-if` 之间允许空白。
+const cardMatches = [...source.matchAll(/<view\s+v-if="activeSection === '([^']+)'[^"]*"/g)]
 const dialogStart = source.indexOf('<app-dialog')
 
 /** 按分区取出对应的卡片模板块，便于核对卡片有没有放错区。 */
@@ -65,8 +66,9 @@ test('自进化相关能力不再占设置分区，只留一个进「进化」�
 
 test('设置目录每一项都能直接切换到对应分区', () => {
   for (const id of navIds) {
-    assert.ok(
-      source.includes(`v-if="activeSection === '${id}'"`),
+    assert.match(
+      source,
+      new RegExp(`<view\\s+v-if="activeSection === '${id}'`),
       `分区 ${id} 没有按 activeSection 显示`
     )
   }
