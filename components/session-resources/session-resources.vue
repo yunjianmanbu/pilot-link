@@ -31,7 +31,7 @@
           class="rs-tab knowledge"
           :class="{ active: tab === 'knowledge' }"
           @click="setTab('knowledge')"
-        >{{ t('知识库') }}</text>
+        >{{ t('会话记录') }}</text>
         <text
           class="rs-tab file"
           :class="{ active: tab === 'files' }"
@@ -130,14 +130,14 @@
         <template v-else-if="tab === 'knowledge'">
           <view v-if="!sessionId" class="rs-empty">
             <text class="rs-empty-title">{{ t('还没有选择会话') }}</text>
-            <text class="rs-empty-hint">{{ t('从任务卡片上的「知识」进入，就能看到这个任务的问答整理。') }}</text>
+            <text class="rs-empty-hint">{{ t('从任务卡片上的「会话」进入，就能看到这个任务的问答整理。') }}</text>
           </view>
           <view v-else-if="loading && pairs.length === 0" class="rs-empty">
-            <text class="rs-empty-title">{{ t('正在读取知识库…') }}</text>
+            <text class="rs-empty-title">{{ t('正在读取会话记录…') }}</text>
             <text class="rs-empty-hint">{{ t('电脑端把会话正文整理成「我的指令 → Pilot 回复」。') }}</text>
           </view>
           <view v-else-if="pairs.length === 0 && !error" class="rs-empty">
-            <text class="rs-empty-title">{{ t('这个任务里还没有可整理的知识') }}</text>
+            <text class="rs-empty-title">{{ t('这个任务里还没有可整理的会话记录') }}</text>
             <text class="rs-empty-hint">{{ t('你和 Pilot 的正文会按轮次整理到这里。') }}</text>
           </view>
 
@@ -157,7 +157,7 @@
               <text class="rs-role">
                 {{ pair.replyCount ? t('{v1} 条回复', { v1: pair.replyCount }) : t('还没有回复') }}
               </text>
-              <text class="rs-open" @click.stop="openKnowledge()">{{ t('打开知识库') }}</text>
+              <text class="rs-open" @click.stop="openKnowledge()">{{ t('打开会话记录') }}</text>
             </view>
           </view>
         </template>
@@ -247,7 +247,7 @@ import {
 const LINK_LIMIT = 60
 const TOOL_LIMIT = 120
 const KNOWLEDGE_LIMIT = 60
-/** 知识库卡片只给一眼摘要，完整内容到知识库页面里看。 */
+/** 会话记录卡片只给一眼摘要，完整内容到会话记录页面里看。 */
 const PREVIEW_CHARS = 160
 const TABS = ['links', 'tools', 'memory', 'knowledge', 'files']
 
@@ -273,7 +273,7 @@ export default {
       memoryFallback: [],
       // 独立页面（single=1）只显示一个分类，不再渲染标签条。
       single: false,
-      // 知识库按电脑端的正序返回，展示时倒序（最新一轮在最上面）。
+      // 会话记录按电脑端的正序返回，展示时倒序（最新一轮在最上面）。
       knowledgePairs: [],
       files: [],
       // 四个分类各记各的来源与截断状态，切换时不会串。
@@ -334,7 +334,7 @@ export default {
       if (this.tab === 'links') return t('链接')
       if (this.tab === 'tools') return t('工具')
       if (this.tab === 'memory') return t('记忆')
-      if (this.tab === 'knowledge') return t('知识库')
+      if (this.tab === 'knowledge') return t('会话记录')
       return t('文件')
     },
     /** 会话没用到记忆时，把项目记忆整体摞上来，不让用户停在空白页。 */
@@ -373,7 +373,7 @@ export default {
       if (this.tab === 'knowledge') return this.knowledgeSource
       return this.fileSource
     },
-    /** 知识库按时间倒序展示：最新一轮在最上面。 */
+    /** 会话记录按时间倒序展示：最新一轮在最上面。 */
     pairs() {
       return [...this.knowledgePairs].reverse()
     },
@@ -386,7 +386,7 @@ export default {
       if (this.tab === 'links') return t('正在整理链接…')
       if (this.tab === 'tools') return t('正在读取工具…')
       if (this.tab === 'memory') return t('正在读取记忆…')
-      if (this.tab === 'knowledge') return t('正在读取知识库…')
+      if (this.tab === 'knowledge') return t('正在读取会话记录…')
       return t('正在读取文件…')
     },
     countText() {
@@ -396,7 +396,7 @@ export default {
       if (this.tab === 'knowledge') return t('{v1} 轮问答', { v1: this.total })
       return t('{v1} 个文件', { v1: this.total })
     },
-    /** 知识库与文件有完整的独立页面（搜索、工作区浏览），链接与工具没有。 */
+    /** 会话记录与文件有完整的独立页面（搜索、工作区浏览），链接与工具没有。 */
     fullPageSource() {
       if (!this.sessionId) return ''
       if (this.tab === 'knowledge') return 'knowledge'
@@ -420,7 +420,7 @@ export default {
         return t('MCP 未启用，清单里不含 MCP 工具。')
       }
       if (this.tab === 'knowledge' && this.knowledgeSource === 'cache') {
-        return t('电脑端离线，知识库来自这台手机缓存的会话正文。')
+        return t('电脑端离线，会话记录来自这台手机缓存的会话正文。')
       }
       return ''
     },
@@ -610,7 +610,7 @@ export default {
         this.knowledgePairs = []
         this.knowledgeTotal = 0
         this.knowledgeHasMore = false
-        this.error = t('读取知识库失败，请稍后重试。')
+        this.error = t('读取会话记录失败，请稍后重试。')
       } finally {
         if (seq === this.seq) this.loading = false
       }
@@ -838,7 +838,7 @@ export default {
         url: `/pages/chat/index?id=${encodeURIComponent(this.sessionId)}`
       })
     },
-    /** 知识库与文件的完整页面：搜索、工作区浏览都在那里。 */
+    /** 会话记录与文件的完整页面：搜索、工作区浏览都在那里。 */
     openFullPage() {
       if (this.fullPageSource === 'knowledge') this.openKnowledge()
       else if (this.fullPageSource === 'files') this.openFilesPage()
@@ -868,7 +868,7 @@ export default {
     fileName(path) {
       return String(path || '').split(/[\\/]/).pop()
     },
-    /** 卡片里只给一眼摘要，完整内容到知识库页面里看。 */
+    /** 卡片里只给一眼摘要，完整内容到会话记录页面里看。 */
     preview(text) {
       const value = String(text || '').replace(/\s+/g, ' ').trim()
       return value.length > PREVIEW_CHARS ? `${value.slice(0, PREVIEW_CHARS)}…` : value
@@ -980,7 +980,7 @@ export default {
   text-align: center;
   box-shadow: var(--control-shadow);
 }
-/* 链接用琥珀、工具用紫、知识用青、文件用蓝：与任务卡片上的入口色一致。 */
+/* 链接用琥珀、工具用紫、会话记录用青、文件用蓝：与任务卡片上的入口色一致。 */
 .rs-tab.link.active {
   background: var(--pause-soft);
   color: var(--pause);

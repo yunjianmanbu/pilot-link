@@ -12,14 +12,11 @@
           <text v-if="store.pairings.length > 0" class="device-caret">▾</text>
         </view>
         <view class="topbar-actions">
-          <!-- 深浅模式最常用，放到首页顶栏；「跟随系统」三态仍在设置的「外观」里。 -->
+          <!-- 顶栏只留深浅主题这一个按钮：它是唯一「看一眼就知道当前状态、顺手就切」
+               的动作。设置 / 收藏 / 应用 / 进化 / 新建两类都收进右下角加号，
+               顶栏不再被挤成一排小字，窄屏上也不会省略到看不清。
+               「跟随系统」三态仍在设置的「外观」里。 -->
           <text class="action" @click="toggleTheme">{{ themeToggleLabel }}</text>
-          <text class="action" @click="openSettings">{{ t('设置') }}</text>
-          <!-- 进化（反思、内视、自检、学习）占据顶栏最右这一格：以前这里是刷新/下拉
-               刷新的固定位置，用户拇指默认往这里摸。它是每天都要看一眼的东西，
-               不该藏在设置 → 功能 → 进化三级里，也不该跟「设置」挤在左边。
-               产品版电脑（capabilities.evolution = false）没有这套能力，整格不出现。 -->
-          <text v-if="evolutionHost" class="action" @click="openEvolution">{{ t('进化') }}</text>
         </view>
       </view>
 
@@ -46,11 +43,22 @@
       </view>
 
       <!-- 任务结束但还没点开时，列表上方先给一条可点的汇总：
-           列表长、或切了项目筛选时，只靠行内小徽标容易漏看。 -->
-      <view v-if="unreadTotal > 0" class="unread-summary" @click="openLatestUnread">
-        <view class="unread-summary-dot"></view>
-        <text class="unread-summary-text">{{ unreadSummaryText }}</text>
-        <text class="unread-summary-action">{{ t('查看') }} ›</text>
+           列表长、或切了项目筛选时，只靠行内小徽标容易漏看。
+           右侧「清空」只清掉这条提醒标记，任务记录、消息和回退点都留着；
+           失败的提醒不清——那要人去处理。 -->
+      <view v-if="unreadTotal > 0" class="unread-summary">
+        <view class="unread-summary-main" @click="openLatestUnread">
+          <view class="unread-summary-dot"></view>
+          <text class="unread-summary-text">{{ unreadSummaryText }}</text>
+          <text class="unread-summary-action">{{ t('查看') }} ›</text>
+        </view>
+        <view
+          v-if="doneUnreadCount > 0"
+          class="unread-summary-clear"
+          @click.stop="askClearDoneUnread"
+        >
+          <text>{{ t('清空') }}</text>
+        </view>
       </view>
 
       <!-- 排队汇总：列表行内只看得到单个会话的队列，这里直接给全屏总数。
@@ -171,104 +179,160 @@
           <text class="empty-hint">{{ emptyHint }}</text>
         </view>
 
-        <view v-for="group in groups" :key="group.key" class="project">
-          <view class="project-head">
+        <!-- 已完成提醒在列表顶部那条汇总上清（见上），这里不再放批量删除入口：
+             清单里的任务记录不会被删，删单条继续走长按菜单。 -->
+
+        <view
+          v-for="group in groups"
+          :key="group.key"
+          class="project"
+          :class="{ collapsed: isGroupCollapsed(group) }"
+        >
+          <!-- 整行可点：收起 / 展开这个工作区下的会话；右侧加号自己 stop，不会连带收起。 -->
+          <view class="project-head" @click="toggleGroupCollapse(group)">
+            <text class="project-chevron">›</text>
             <text class="project-name">{{ group.name }}</text>
             <text class="project-count">{{ group.items.length }}</text>
+            <!-- 收起后组内的状态条看不见了：正在跑的和有新结果的要在标题行留个记号，
+                 否则「收起来」等于把「跑完了」也一起藏掉。 -->
+            <text
+              v-if="isGroupCollapsed(group) && groupHasRunning(group)"
+              class="badge running-badge"
+            >{{ t('运行中') }}</text>
+            <view
+              v-if="isGroupCollapsed(group) && groupUnreadState(group)"
+              class="project-unread-dot"
+              :class="groupUnreadState(group)"
+            ></view>
             <!-- 项目名右侧的加号：直接在这个项目的目录里新建任务。 -->
             <view class="project-add" @click.stop="newTaskInGroup(group)">
               <text class="project-add-icon">＋</text>
             </view>
           </view>
-          <view
-            v-for="session in group.items"
-            :key="session.id"
-            class="session"
-            :class="{
-              running: runningFor(session.id),
-              unread: Boolean(unreadFor(session.id)),
-              'unread-failed': unreadFor(session.id) === 'failed'
-            }"
-            @click="open(session)"
-            @touchstart="startSessionPress(session, $event)"
-            @touchmove="moveSessionPress"
-            @touchend="endSessionPress"
-            @touchcancel="cancelSessionPress"
-          >
-            <view class="session-main">
-              <view class="session-title-row">
-                <text class="session-title">{{ session.title }}</text>
-                <!-- 状态徽标各自独立：正在执行时排队数量同样要显示，
-                     否则「跑着 1 个、还排着 2 个」这种情况在列表上完全看不出来。 -->
-                <text v-if="runningFor(session.id)" class="badge running-badge">{{ t('运行中') }}</text>
-                <text v-if="pendingFor(session.id) > 0" class="badge queue-badge">{{ t('排队{v1}', { v1: pendingFor(session.id) }) }}</text>
-                <text v-if="session.paused" class="badge paused-badge">{{ t('已暂停') }}</text>
-                <view
-                  v-if="unreadFor(session.id)"
-                  class="badge unread-badge"
-                  :class="unreadFor(session.id) === 'failed' ? 'failed-badge' : 'done-badge'"
-                >
-                  <view class="unread-dot"></view>
-                  <text>{{ unreadFor(session.id) === 'failed' ? t('失败待查看') : t('已完成待查看') }}</text>
-                </view>
-                <text v-if="todoCounts[session.id]" class="badge todo-badge">{{ t('待办{v1}', { v1: todoCounts[session.id] }) }}</text>
-              </view>
-              <view v-if="runInstructions[session.id]" class="session-instruction">
-                <text class="session-instruction-tag">{{ t('指令') }}</text>
-                <text class="session-instruction-text">{{ runInstructions[session.id] }}</text>
-              </view>
-              <view v-if="planStats(session)" class="session-plan-row">
-                <view class="session-plan-head">
-                  <text class="session-plan-tag">{{ t('计划') }}</text>
-                  <view class="session-plan-steps">
-                    <text
-                      v-for="step in planStats(session).visibleSteps"
-                      :key="step.n"
-                      class="session-plan-dot"
-                      :class="step.status"
-                    >{{ step.n }}</text>
-                    <text v-if="planStats(session).hiddenSteps" class="session-plan-more">
-                      +{{ planStats(session).hiddenSteps }}
-                    </text>
+          <template v-if="!isGroupCollapsed(group)">
+            <view
+              v-for="session in group.items"
+              :key="session.id"
+              class="session"
+              :class="{
+                running: runningFor(session.id),
+                unread: Boolean(unreadFor(session.id)),
+                'unread-failed': unreadFor(session.id) === 'failed'
+              }"
+              @click="open(session)"
+              @touchstart="startSessionPress(session, $event)"
+              @touchmove="moveSessionPress"
+              @touchend="endSessionPress"
+              @touchcancel="cancelSessionPress"
+            >
+              <view class="session-main">
+                <view class="session-title-row">
+                  <text class="session-title">{{ session.title }}</text>
+                  <!-- 状态徽标各自独立：正在执行时排队数量同样要显示，
+                       否则「跑着 1 个、还排着 2 个」这种情况在列表上完全看不出来。 -->
+                  <text v-if="runningFor(session.id)" class="badge running-badge">{{ t('运行中') }}</text>
+                  <text v-if="pendingFor(session.id) > 0" class="badge queue-badge">{{ t('排队{v1}', { v1: pendingFor(session.id) }) }}</text>
+                  <text v-if="session.paused" class="badge paused-badge">{{ t('已暂停') }}</text>
+                  <view
+                    v-if="unreadFor(session.id)"
+                    class="badge unread-badge"
+                    :class="unreadFor(session.id) === 'failed' ? 'failed-badge' : 'done-badge'"
+                  >
+                    <view class="unread-dot"></view>
+                    <text>{{ unreadFor(session.id) === 'failed' ? t('失败待查看') : t('已完成待查看') }}</text>
                   </view>
-                  <text class="session-plan-count">{{ planStats(session).done }}/{{ planStats(session).total }}</text>
+                  <text v-if="todoCounts[session.id]" class="badge todo-badge">{{ t('待办{v1}', { v1: todoCounts[session.id] }) }}</text>
                 </view>
-                <text v-if="planStats(session).activeText" class="session-plan-step">
-                  {{ planStats(session).activeText }}
-                </text>
+                <view v-if="runInstructions[session.id]" class="session-instruction">
+                  <text class="session-instruction-tag">{{ t('指令') }}</text>
+                  <text class="session-instruction-text">{{ runInstructions[session.id] }}</text>
+                </view>
+                <view v-if="planStats(session)" class="session-plan-row">
+                  <view class="session-plan-head">
+                    <text class="session-plan-tag">{{ t('计划') }}</text>
+                    <view class="session-plan-steps">
+                      <text
+                        v-for="step in planStats(session).visibleSteps"
+                        :key="step.n"
+                        class="session-plan-dot"
+                        :class="step.status"
+                      >{{ step.n }}</text>
+                      <text v-if="planStats(session).hiddenSteps" class="session-plan-more">
+                        +{{ planStats(session).hiddenSteps }}
+                      </text>
+                    </view>
+                    <text class="session-plan-count">{{ planStats(session).done }}/{{ planStats(session).total }}</text>
+                  </view>
+                  <text v-if="planStats(session).activeText" class="session-plan-step">
+                    {{ planStats(session).activeText }}
+                  </text>
+                </view>
+                <text class="session-meta">{{ sessionMeta(session) }}</text>
+                <!-- 行内快捷入口：不打开会话，直接进这个任务的文件或会话记录。 -->
+                <view class="session-links">
+                  <text
+                    class="chip session-link"
+                    @click.stop="openSessionFiles(session)"
+                  >{{ t('文件') }}</text>
+                  <text
+                    class="chip session-link"
+                    @click.stop="openSessionKnowledge(session)"
+                  >{{ t('会话') }}</text>
+                  <text
+                    class="chip session-link"
+                    @click.stop="openSessionLinks(session)"
+                  >{{ t('链接') }}</text>
+                  <text
+                    class="chip session-link"
+                    @click.stop="openSessionTools(session)"
+                  >{{ t('工具') }}</text>
+                  <text
+                    class="chip session-link"
+                    @click.stop="openSessionMemory(session)"
+                  >{{ t('记忆') }}</text>
+                </view>
               </view>
-              <text class="session-meta">{{ sessionMeta(session) }}</text>
-              <!-- 行内快捷入口：不打开会话，直接进这个任务的文件或知识库。 -->
-              <view class="session-links">
-                <text
-                  class="chip session-link"
-                  @click.stop="openSessionFiles(session)"
-                >{{ t('文件') }}</text>
-                <text
-                  class="chip session-link"
-                  @click.stop="openSessionKnowledge(session)"
-                >{{ t('知识') }}</text>
-                <text
-                  class="chip session-link"
-                  @click.stop="openSessionLinks(session)"
-                >{{ t('链接') }}</text>
-                <text
-                  class="chip session-link"
-                  @click.stop="openSessionTools(session)"
-                >{{ t('工具') }}</text>
-                <text
-                  class="chip session-link"
-                  @click.stop="openSessionMemory(session)"
-                >{{ t('记忆') }}</text>
-              </view>
+              <text class="chevron">›</text>
             </view>
-            <text class="chevron">›</text>
-          </view>
+          </template>
         </view>
       </view>
     </scroll-view>
 
-    <view class="fab" @click="newChat">＋</view>
+    <!-- 右下角加号：顶栏之外的所有入口都从这里展开，共六项。
+         顺序按「先导航、后新建」：设置 / 收藏 / 应用 / 进化 / 新建项目 / 新建任务，
+         两个新建贴着加号（拇指最近的位置），导航项在上方。
+         每项第二行写清它会跳到哪，避免六个入口挤成一排只有两个字的按钮。 -->
+    <view v-if="fabOpen" class="fab-mask" @click="closeFab"></view>
+    <view class="fab-stack">
+      <view v-if="fabOpen" class="fab-menu">
+        <view class="fab-item" @click="pickSettings">
+          <text class="fab-item-label">{{ t('设置') }}</text>
+          <text class="fab-item-hint">{{ t('外观、连接与通知') }}</text>
+        </view>
+        <view class="fab-item" @click="pickFavorites">
+          <text class="fab-item-label">{{ t('收藏') }}</text>
+          <text class="fab-item-hint">{{ t('跨任务保存的文件') }}</text>
+        </view>
+        <view class="fab-item" @click="pickApps">
+          <text class="fab-item-label">{{ t('应用') }}</text>
+          <text class="fab-item-hint">{{ t('电脑端插件里的页面') }}</text>
+        </view>
+        <view v-if="evolutionHost" class="fab-item" @click="pickEvolution">
+          <text class="fab-item-label">{{ t('进化') }}</text>
+          <text class="fab-item-hint">{{ t('反思、内视与学习') }}</text>
+        </view>
+        <view class="fab-item" @click="pickNewProject">
+          <text class="fab-item-label">{{ t('新建项目') }}</text>
+          <text class="fab-item-hint">{{ t('在授权目录里新建子文件夹') }}</text>
+        </view>
+        <view class="fab-item" @click="pickNewTask">
+          <text class="fab-item-label">{{ t('新建任务') }}</text>
+          <text class="fab-item-hint">{{ newTaskHint }}</text>
+        </view>
+      </view>
+      <view class="fab" :class="{ open: fabOpen }" @click="toggleFab">＋</view>
+    </view>
 
     <!-- 左下角版本号：点一下手动检查更新，检查结果走应用内弹框/提示。 -->
     <view
@@ -667,6 +731,17 @@
     />
 
     <app-dialog
+      :visible="clearDoneVisible"
+      :title="t('清掉 {v1} 条已完成提醒？', { v1: doneUnreadCount })"
+      :message="t('只清掉「已完成待查看」的提醒，任务记录、消息和回退点都保留，随时可以点开看。失败提醒不会被清掉。')"
+      :cancel-text="t('取消')"
+      :confirm-text="t('清空')"
+      icon="✓"
+      @confirm="confirmClearDoneUnread"
+      @close="clearDoneVisible = false"
+    />
+
+    <app-dialog
       :visible="noRootsVisible"
       :title="t('还没有可用目录')"
       message="请先在电脑端 Pilot 的「手机连接」面板打开一个工作区，或在「手机可创建的工作区」里授权一个目录。"
@@ -694,7 +769,13 @@ import {
   scheduleTimeText
 } from '../../lib/scheduled-overview.js'
 import { createPressGesture } from '../../lib/press.js'
+import {
+  loadCollapsedGroups,
+  saveCollapsedGroups,
+  toggleCollapsedGroup
+} from '../../lib/collapse-state.js'
 import { validateWorkspaceName } from '../../lib/workspace-name.js'
+import { doneUnreadIds as pickDoneUnreadIds } from '../../lib/finished-sessions.js'
 import {
   checkAndPromptUpdate,
   currentAppInfo,
@@ -705,6 +786,7 @@ import {
 import {
   applySystemBars,
   browseWorkspaceFolders,
+  clearDoneUnread,
   createWorkspace,
   deleteSession,
   evolutionHostAvailable,
@@ -724,7 +806,8 @@ import {
   setThemeMode,
   startNewChat,
   store,
-  switchToDevice
+  switchToDevice,
+  workspaceNameOf
 } from '../../store/index.js'
 import { t } from '../../lib/i18n.js'
 import { armTapGuard, tapGuarded } from '../../lib/tap-guard.js'
@@ -751,7 +834,10 @@ export default {
       creatorBrowseSeq: 0,
       browseTruncated: false,
       deviceSheetVisible: false,
+      fabOpen: false,
       projectFilter: '',
+      // 收起的工作区分组（key 列表）。落盘保留，下次打开还是同样几组收着。
+      collapsedGroups: loadCollapsedGroups(),
       filterMenuVisible: false,
       runningOnly: false,
       todoSheetVisible: false,
@@ -783,7 +869,9 @@ export default {
       renameBusy: false,
       renameFocus: false,
       deleteVisible: false,
-      deleteBusy: false
+      deleteBusy: false,
+      // 清已完成提醒：确认弹窗。清标记是纯本地操作，同步完成，不需要忙碌态。
+      clearDoneVisible: false
     }
   },
   created() {
@@ -803,6 +891,12 @@ export default {
     },
     deviceName() {
       return store.deviceName || store.pairing?.deviceName || t("我的电脑")
+    },
+    /** 「新建任务」将落在哪里：默认工作区的名字，拿不到就保持原来的选目录提示。 */
+    newTaskHint() {
+      const path = store.defaultWorkspacePath
+      if (!path) return t('选一个项目目录开始')
+      return t('在「{v1}」新建', { v1: workspaceNameOf(path) || projectName({ cwd: path }) })
     },
     refresherBackground() {
       return store.theme === 'light' ? '#ffffff' : '#000000'
@@ -950,19 +1044,34 @@ export default {
     allGroups() {
       const map = new Map()
       for (const session of store.sessions) {
-        const key = session.cwd || session.project || t("未分组")
+        // 任务目录（TASK-*）会话的 cwd 是自己那次任务的文件夹，分组时要归到
+        // parentWorkspacePath 指向的主工作区：电脑端侧栏也是这么归的，否则每建一个
+        // 任务，手机端就多出一个「工作区」。
+        const groupPath = String(session.parentWorkspacePath || session.cwd || '')
+        const key = groupPath || session.project || t("未分组")
         if (!map.has(key)) {
+          const named = String(session.workspaceName || session.project || '').trim()
           map.set(key, {
             key,
             name: projectName(session),
-            cwd: String(session.cwd || ''),
+            // 这条会话是否带电脑端工作区名：同目录的老会话可能没有，后面一条有时要补上。
+            named: Boolean(named),
+            cwd: groupPath,
             items: [],
             latest: 0
           })
         }
         const group = map.get(key)
         // 同一个项目可能混有老会话（没有 cwd）：只要有一条带目录就记下来，加号才有地方新建。
-        if (!group.cwd && session.cwd) group.cwd = String(session.cwd)
+        if (!group.cwd && groupPath) group.cwd = groupPath
+        // 标题不能被先遍历到的那条老会话定成英文目录名：组内任何一条带电脑端名称就用它。
+        if (!group.named) {
+          const named = String(session.workspaceName || session.project || '').trim()
+          if (named) {
+            group.name = named
+            group.named = true
+          }
+        }
         group.items.push(session)
         group.latest = Math.max(group.latest, Number(session.lastModified) || 0)
       }
@@ -972,6 +1081,9 @@ export default {
         group.items.sort(
           (a, b) => (Number(b.lastModified) || 0) - (Number(a.lastModified) || 0)
         )
+        // 电脑端工作区列表里就有这个目录时以它为准：应用工作区的名字是应用中文名，
+        // 比会话自带的那份更权威（改名后老会话不会跟新）。
+        if (group.cwd) group.name = workspaceNameOf(group.cwd) || group.name
       }
       return groups
     },
@@ -1057,6 +1169,16 @@ export default {
       }
       return total
     },
+    /**
+     * 顶部汇总上的「清空」要清几条：只算「已完成待查看」，失败提醒不算。
+     * 口径与 store.clearDoneUnread 共用 lib/finished-sessions.js，两边不会分叉。
+     */
+    doneUnreadIds() {
+      return pickDoneUnreadIds(store.unreadSessions, store.sessions)
+    },
+    doneUnreadCount() {
+      return this.doneUnreadIds.length
+    },
     todoSheetGroups() {
       const groups = []
       for (const entry of this.todoSheetRows) {
@@ -1096,7 +1218,9 @@ export default {
       return buildScheduledGroups(this.scheduleSheetRows, store.sessions).map((group) => ({
         ...group,
         // 会话已被删掉时，标题说清楚为什么点不进去。
-        title: group.missing ? t('会话已删除') : group.title
+        title: group.missing ? t('会话已删除') : group.title,
+        // 项目名统一用电脑端侧栏上的名字，与电脑端保持一致。
+        project: workspaceNameOf(group.workspacePath) || group.project
       }))
     },
     scheduleSheetSubtitle() {
@@ -1204,8 +1328,16 @@ export default {
     this.updateUnsubscribe = null
     this.sessionPress?.dispose()
   },
+  onHide() {
+    // 切走再回来时不能残留一个半开的加号菜单。
+    this.fabOpen = false
+  },
   onBackPress() {
     // 弹层打开时，返回键先关闭弹层，不直接退出页面。
+    if (this.fabOpen) {
+      this.fabOpen = false
+      return true
+    }
     if (this.menuVisible) {
       this.menuVisible = false
       return true
@@ -1216,6 +1348,10 @@ export default {
     }
     if (this.deleteVisible) {
       this.deleteVisible = false
+      return true
+    }
+    if (this.clearDoneVisible) {
+      this.clearDoneVisible = false
       return true
     }
     if (this.filterMenuVisible) {
@@ -1241,6 +1377,32 @@ export default {
     return false
   },
   methods: {
+    /** 该工作区是否收起了会话。 */
+    isGroupCollapsed(group) {
+      return this.collapsedGroups.includes(String(group?.key || ''))
+    },
+    toggleGroupCollapse(group) {
+      const key = String(group?.key || '')
+      if (!key) return
+      this.collapsedGroups = saveCollapsedGroups(toggleCollapsedGroup(this.collapsedGroups, key))
+    },
+    /** 收起后靠标题行的小记号提示组内状态：有没有在跑的、有没有还没看的结果。 */
+    groupHasRunning(group) {
+      for (const session of group?.items || []) {
+        if (this.runningFor(session.id)) return true
+      }
+      return false
+    },
+    /** 'failed' 优先于 'done'：组里有失败时不报成「完成了」，两种颜色在样式里区分。 */
+    groupUnreadState(group) {
+      let done = false
+      for (const session of group?.items || []) {
+        const state = this.unreadFor(session.id)
+        if (state === 'failed') return 'failed'
+        if (state) done = true
+      }
+      return done ? 'done' : ''
+    },
     setProjectFilter(key) {
       this.projectFilter = String(key || '')
       this.filterMenuVisible = false
@@ -1493,6 +1655,14 @@ export default {
     openEvolution() {
       uni.navigateTo({ url: '/pages/evolution/index' })
     },
+    openFavorites() {
+      // 收藏不属于某一个任务，不带 sessionId；文件页收到 tab=favorites 直接读清单。
+      uni.navigateTo({ url: '/pages/files/index?tab=favorites' })
+    },
+    /** 应用列表：页面定义全在电脑端插件里，手机端只负责渲染。 */
+    openApps() {
+      uni.navigateTo({ url: '/pages/apps/index' })
+    },
     openUpdate() {
       // 所有更新状态都进独立更新页：进度条、重试/取消与浏览器下载集中展示。
       if (this.updateState.status === 'idle' || this.updateState.status === 'done') {
@@ -1532,7 +1702,7 @@ export default {
         url: `/pages/files/index?sessionId=${encodeURIComponent(session.id)}`
       })
     },
-    /** 行内快捷入口：直接进这个任务的会话知识库（不带 from=chat，避免跳回列表）。 */
+    /** 行内快捷入口：直接进这个任务的会话记录（不带 from=chat，避免跳回列表）。 */
     openSessionKnowledge(session) {
       if (!session?.id) return
       if (this.sessionPress?.clickBlocked()) return
@@ -1692,6 +1862,29 @@ export default {
         this.deleteBusy = false
       }
     },
+    /** 点汇总条上的「清空」：先确认一次，条数用点击那一刻的实际可清数。 */
+    askClearDoneUnread() {
+      if (!this.doneUnreadCount) {
+        uni.showToast({ title: t('没有可清空的提醒'), icon: 'none' })
+        return
+      }
+      this.clearDoneVisible = true
+    },
+    /**
+     * 真的清：只删本地的「已完成待查看」标记，不发请求、不删会话。
+     * 清完顶部汇总条自己会消失（失败提醒还在时只剩那一条）。
+     */
+    confirmClearDoneUnread() {
+      this.clearDoneVisible = false
+      const cleared = clearDoneUnread()
+      uni.showToast({
+        title: cleared > 0
+          ? t('已清空 {v1} 条提醒，任务记录都还在', { v1: cleared })
+          : t('没有可清空的提醒'),
+        icon: 'none',
+        duration: 1800
+      })
+    },
     async newChat() {
       if (!this.connected || !this.agentOnline) {
         uni.showToast({ title: t("请先连接电脑"), icon: 'none' })
@@ -1709,8 +1902,56 @@ export default {
         return
       }
       this.pickerRoots = roots.map((root) => String(root))
+      // 电脑端给了默认工作区：「新建任务」一拍即用，直接进新对话，不再要求
+      // 先选目录。项目选择器只在旧版电脑端（不返回 defaultWorkspacePath）时兜底。
+      if (store.defaultWorkspacePath) {
+        startNewChat(store.defaultWorkspacePath)
+        uni.navigateTo({ url: '/pages/chat/index?new=1' })
+        return
+      }
       this.pickerQuery = ''
       this.pickerVisible = true
+    },
+    toggleFab() {
+      this.fabOpen = !this.fabOpen
+    },
+    closeFab() {
+      this.fabOpen = false
+    },
+    /**
+     * 加号里的四项导航：都先收起菜单再跳页。
+     * 不直接复用模板里的 @click="openSettings"，是因为跳页前的收起要跟每一项绑在一起，
+     * 以后再加入口只要多一个 pickXxx，不会漏了 fabOpen 复位。
+     */
+    pickSettings() {
+      this.fabOpen = false
+      this.openSettings()
+    },
+    pickFavorites() {
+      this.fabOpen = false
+      this.openFavorites()
+    },
+    pickApps() {
+      this.fabOpen = false
+      this.openApps()
+    },
+    pickEvolution() {
+      this.fabOpen = false
+      this.openEvolution()
+    },
+    /** 加号里的一项：先收起菜单再走原逻辑，免得弹层与菜单叠在一起。 */
+    pickNewTask() {
+      this.fabOpen = false
+      void this.newChat()
+    },
+    /** 新建项目 = 在电脑端授权目录下开一个子文件夹，走与设备弹层同一个创建流程。 */
+    pickNewProject() {
+      this.fabOpen = false
+      if (!this.connected || !this.agentOnline) {
+        uni.showToast({ title: t("请先连接电脑"), icon: 'none' })
+        return
+      }
+      this.openCreator()
     },
     newTaskInGroup(group) {
       if (!this.connected || !this.agentOnline) {
@@ -1860,6 +2101,9 @@ export default {
       }
     },
     rootName(root) {
+      // 授权目录的名字同样以电脑端为准（应用目录的显示名是应用中文名，不是目录 id）。
+      const named = workspaceNameOf(root)
+      if (named) return named
       const value = String(root || '').replace(/[\\/]+$/, '')
       const parts = value.split(/[\\/]/).filter(Boolean)
       return parts[parts.length - 1] || value || t("工作目录")
@@ -1928,7 +2172,8 @@ export default {
   /* 顶部留一点空间，第一张卡片的上方光晕才不会被滚动容器裁掉。 */
   padding: 12rpx 28rpx calc(180rpx + env(safe-area-inset-bottom));
 }
-/* 结束但还没点开的会话：列表上方一条可点的汇总，切了项目筛选也不会漏。 */
+/* 结束但还没点开的会话：列表上方一条可点的汇总，切了项目筛选也不会漏。
+   右端「清空」只清提醒标记，任务记录、消息和回退点都留在列表里。 */
 .unread-summary {
   display: flex;
   align-items: center;
@@ -1939,7 +2184,16 @@ export default {
   background: var(--resume-soft);
   box-shadow: 0 0 2rpx rgba(152, 183, 158, 0.4), 0 8rpx 22rpx rgba(152, 183, 158, 0.14);
 }
-.unread-summary:active {
+/* 左半边是「查看」：占满剩余宽度，点开和按压反馈都只作用在这里，
+   免得点「清空」时整条汇总跟着闪一下。 */
+.unread-summary-main {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex: 1;
+  min-width: 0;
+}
+.unread-summary-main:active {
   opacity: 0.75;
 }
 .unread-summary-dot {
@@ -1999,6 +2253,18 @@ export default {
   color: var(--pause);
   font-size: calc(22rpx * var(--font-scale));
   opacity: 0.85;
+}
+/* 右端「清空」：只清「已完成待查看」的提醒标记，一条任务记录都不删。 */
+.unread-summary-clear {
+  flex-shrink: 0;
+  padding-left: 16rpx;
+  color: var(--resume);
+  font-size: calc(22rpx * var(--font-scale));
+  font-weight: 600;
+  opacity: 0.85;
+}
+.unread-summary-clear:active {
+  opacity: 1;
 }
 .filter-bar {
   /* 下拉菜单浮在会话列表上方，不占用列表高度。 */
@@ -2246,8 +2512,13 @@ export default {
 }
 .title {
   color: var(--text-strong);
-  font-size: calc(38rpx * var(--font-scale));
+  /* 顶栏要放五个动作（主题/设置/收藏/应用/进化），品牌名只占剩下的那点宽度：
+     字号收到 30rpx 并锁单行，空间不够时省略，绝不折成「Pilot / Link」两行。 */
+  font-size: calc(30rpx * var(--font-scale));
   font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .subtitle {
   color: var(--muted);
@@ -2260,7 +2531,7 @@ export default {
 .topbar-actions {
   display: flex;
   align-items: center;
-  gap: 14rpx;
+  gap: 10rpx;
   flex-shrink: 0;
 }
 /* 主题/设置放大成两个拇指好点的圆角按钮，弱光下也更容易看到。 */
@@ -2391,11 +2662,42 @@ export default {
 .project {
   margin-bottom: 18rpx;
 }
+/* 收起后只剩一行标题：留白跟着缩，别看成一堆空行。 */
+.project.collapsed {
+  margin-bottom: 6rpx;
+}
 .project-head {
   display: flex;
   align-items: center;
   gap: 14rpx;
   padding: 18rpx 10rpx 10rpx;
+  border-radius: 14rpx;
+}
+/* 整行都是收起 / 展开的热区，按下去给一点背景反馈。 */
+.project-head:active {
+  background: var(--bg-soft);
+}
+/* 箭头指向：展开时朝下，收起时朝右。用旋转而不是换字符，两种状态过渡不会跳。 */
+.project-chevron {
+  color: var(--dim);
+  font-size: calc(26rpx * var(--font-scale));
+  line-height: 1;
+  transform: rotate(90deg);
+  transition: transform 0.16s ease;
+}
+.project.collapsed .project-chevron {
+  transform: rotate(0deg);
+}
+/* 收起时组内有未读：标题行留一个点，不让「跑完了」跟着一起被藏起来。 */
+.project-unread-dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: var(--resume);
+  flex-shrink: 0;
+}
+.project-unread-dot.failed {
+  background: var(--stop);
 }
 .project-name {
   color: var(--muted);
@@ -2678,11 +2980,84 @@ export default {
   font-size: calc(40rpx * var(--font-scale));
   line-height: 1;
 }
-.fab {
+.fab-mask {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  /* 要压过 .filter-bar 的 z-index:30：筛选栏是 position:relative 的独立叠层，
+     层级低于它时遮罩只能盖住列表，筛选按钮和左下角版本号会浮在遮罩上面。 */
+  z-index: 60;
+  /* 分层交给虚化，不靠把整屏压黑：会话文字被柔化后就不再和浮卡抢边界。
+     压暗只留中等程度，六项各自带亮描边，一眼认得出是一张张卡片。
+     老 WebView 不支持 backdrop-filter 时仍有这层压暗兜底。 */
+  background: rgba(0, 0, 0, 0.45);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+.theme-light .fab-mask {
+  /* 浅色下同样压暗背景，但不用这么黑，否则整屏偏灰。 */
+  background: rgba(0, 0, 0, 0.22);
+}
+/* 加号连同它展开的菜单一起竖向堆在右下角：菜单在按钮上方，右缘对齐。 */
+.fab-stack {
   position: fixed;
   right: 40rpx;
   /* 版本号移到左下角后，FAB 回到右下角，只避开底部安全区。 */
   bottom: calc(40rpx + env(safe-area-inset-bottom));
+  z-index: 61;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 16rpx;
+}
+.fab-menu {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12rpx;
+  /* 六项叠起来约 660rpx；矮屏幕（或放大了字号）里改成在框内滚，
+     顶部那几项不会被顶出屏幕。 */
+  max-height: 62vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  /* 这里不放整块背板：给六项共用一块底板像一整个抽屉，反而不如
+     各项自己是一张浮卡好看。padding 只留 4rpx，让滚动时描边不被裁掉。 */
+  padding: 4rpx;
+  box-sizing: border-box;
+}
+/* 一项两行：上面是动作，下面一行说明它会落到哪里，六个入口才不会看着一样。 */
+.fab-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  box-sizing: border-box;
+  min-width: 320rpx;
+  padding: 16rpx 22rpx;
+  /* 深色主题里 --surface 与页面底色只差一档，光靠阴影在纯黑背景上看不出来；
+     改用更高的浮层底色 + 亮一档的描边，按钮边界与背景一眼能分开。 */
+  border: 1rpx solid var(--line-strong);
+  border-radius: var(--btn-radius-md, 16rpx);
+  background: var(--surface-float);
+  flex-shrink: 0;
+}
+.fab-item:active {
+  transform: scale(var(--btn-press-scale, 0.98));
+}
+.fab-item-label {
+  color: var(--text-strong);
+  font-size: calc(27rpx * var(--font-scale));
+  font-weight: 600;
+  line-height: 1.3;
+}
+.fab-item-hint {
+  color: var(--muted);
+  font-size: calc(21rpx * var(--font-scale));
+  line-height: 1.4;
+}
+.fab {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2699,6 +3074,10 @@ export default {
 }
 .fab:active {
   transform: scale(var(--btn-press-scale));
+}
+/* 展开时加号转成叉：同一个按钮，再点一下就是收起。 */
+.fab.open {
+  transform: rotate(45deg);
 }
 /* 左下角版本号：圆角胶囊底 + 次级文字，点按后原地显示“检查更新中…”。 */
 .version-chip {

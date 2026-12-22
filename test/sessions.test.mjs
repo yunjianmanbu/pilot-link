@@ -99,9 +99,10 @@ test('全部待办读取不打断当前会话的待办面板', () => {
 })
 
 test('分组记录 cwd，老会话没有目录时退回通用选择器', () => {
-  assert.ok(sessions.includes('cwd: String(session.cwd || \'\')'), '分组没有记录 cwd')
+  // 分组路径按主工作区（TASK-* 任务目录归到 parentWorkspacePath），不再按会话自己的 cwd。
+  assert.ok(sessions.includes('cwd: groupPath'), '分组没有记录 cwd')
   assert.ok(
-    sessions.includes('if (!group.cwd && session.cwd) group.cwd = String(session.cwd)'),
+    sessions.includes('if (!group.cwd && groupPath) group.cwd = groupPath'),
     '同组后续会话的 cwd 没有回填'
   )
   const start = sessions.indexOf('newTaskInGroup(group) {')
@@ -149,7 +150,17 @@ test('列表上方的未查看汇总条显示数量，点一下直达最近一�
   assert.notEqual(summaryStart, -1, '缺少未查看汇总条')
   const summary = sessions.slice(sessions.lastIndexOf('<view', summaryStart), sessions.indexOf('>', summaryStart))
   assert.ok(summary.includes('v-if="unreadTotal > 0"'), '没有未查看任务时不应显示汇总条')
-  assert.ok(summary.includes('@click="openLatestUnread"'), '汇总条没有绑定直达操作')
+  // 直达操作挂在左半边「查看」上，右端「清空」是独立按钮：点清空不能顺带进会话。
+  const mainStart = sessions.indexOf('class="unread-summary-main"', summaryStart)
+  assert.notEqual(mainStart, -1, '汇总条缺少左侧可点区域')
+  const main = sessions.slice(mainStart, sessions.indexOf('>', mainStart))
+  assert.ok(main.includes('@click="openLatestUnread"'), '汇总条没有绑定直达操作')
+  const clearStart = sessions.indexOf('class="unread-summary-clear"', mainStart)
+  assert.notEqual(clearStart, -1, '汇总条缺少「清空」按钮')
+  assert.ok(
+    sessions.slice(clearStart, sessions.indexOf('>', clearStart)).includes('@click.stop="askClearDoneUnread"'),
+    '「清空」要阻止冒泡，否则会顺带打开最近一条'
+  )
 
   const entriesStart = sessions.indexOf('unreadEntries() {')
   assert.notEqual(entriesStart, -1, '缺少 unreadEntries')
@@ -184,9 +195,11 @@ test('未查看相关的英文词条与源码里的 t() 键保持一致', () => 
     en.includes('"{v1} 个任务已结束，其中 {v2} 个失败"'),
     '英文词典缺少失败数量文案'
   )
-  // 旧的两个宽泛词条已经不再使用，留着会和 i18n 的「无冗余键」检查冲突。
+  // 旧词条已经不再使用，留着会和 i18n 的「无冗余键」检查冲突。
+  // 「失败」不再断言缺席：分批面板的批次状态要用它（chat/index.vue 的 batchStatusText），
+  // 是否多余由 i18n.test.mjs 的「字典只覆盖源码用到的键」统一判定。
   assert.ok(!en.includes('"已完成": "Completed"'), '旧词条「已完成」应删除')
-  assert.ok(!en.includes('"失败": "Failed"'), '旧词条「失败」应删除')
+  assert.ok(en.includes('"失败": "Failed"'), '英文词典缺少分批状态「失败」')
 })
 
 test('会话行同时显示运行中和排队数量，并汇总全屏排队总数', () => {
@@ -223,18 +236,18 @@ test('会话行同时显示运行中和排队数量，并汇总全屏排队总�
   assert.ok(total.includes('this.pendingFor(session.id)'), '排队总数没有复用 pendingFor 的口径')
 })
 
-test('会话行有文件、知识、链接、工具、记忆五个快捷入口，样式统一且点击直达对应页', () => {
+test('会话行有文件、会话、链接、工具、记忆五个快捷入口，样式统一且点击直达对应页', () => {
   const rowStart = sessions.indexOf('class="session-links"')
   assert.notEqual(rowStart, -1, '会话行缺少快捷入口区')
   const row = sessions.slice(rowStart, sessions.indexOf('class="chevron"', rowStart))
   // @click.stop：点快捷入口不能顺带打开会话。
   assert.ok(row.includes('@click.stop="openSessionFiles(session)"'), '文件入口缺少点击绑定')
-  assert.ok(row.includes('@click.stop="openSessionKnowledge(session)"'), '知识入口缺少点击绑定')
+  assert.ok(row.includes('@click.stop="openSessionKnowledge(session)"'), '会话入口缺少点击绑定')
   assert.ok(row.includes('@click.stop="openSessionLinks(session)"'), '链接入口缺少点击绑定')
   assert.ok(row.includes('@click.stop="openSessionTools(session)"'), '工具入口缺少点击绑定')
   assert.ok(row.includes('@click.stop="openSessionMemory(session)"'), '记忆入口缺少点击绑定')
   assert.ok(row.includes("t('文件')"), '文件入口缺少文案')
-  assert.ok(row.includes("t('知识')"), '知识入口缺少文案')
+  assert.ok(row.includes("t('会话')"), '会话入口缺少文案')
   assert.ok(row.includes("t('链接')"), '链接入口缺少文案')
   assert.ok(row.includes("t('工具')"), '工具入口缺少文案')
   assert.ok(row.includes("t('记忆')"), '记忆入口缺少文案')
@@ -245,7 +258,7 @@ test('会话行有文件、知识、链接、工具、记忆五个快捷入口�
   const css = sessions.slice(cssStart, sessions.indexOf('}', cssStart))
   assert.match(css, /var\(--surface-3\)/, '入口底色没有用 --surface-3（--surface-2 贴卡片太近）')
   assert.match(css, /var\(--line\)/, '入口描边没有用 --line')
-  // 顺序：文件 / 知识 / 链接 / 工具 / 记忆。
+  // 顺序：文件 / 会话 / 链接 / 工具 / 记忆。
   const order = [
     'openSessionFiles',
     'openSessionKnowledge',
@@ -276,11 +289,11 @@ test('会话行有文件、知识、链接、工具、记忆五个快捷入口�
   )
   assert.ok(
     knowledgeBody.includes('/pages/knowledge/index?sessionId='),
-    '知识入口没有带 sessionId 跳转'
+    '会话入口没有带 sessionId 跳转'
   )
   assert.ok(
     !knowledgeBody.includes('selectSession('),
-    '知识入口不应切换当前会话'
+    '会话入口不应切换当前会话'
   )
 
   // 链接 / 工具 / 记忆各进独立页面，不再在合并页里切 tab。
@@ -296,6 +309,65 @@ test('会话行有文件、知识、链接、工具、记忆五个快捷入口�
     assert.ok(!body.includes('tab='), `${name} 不应再带 tab 参数`)
     assert.ok(!body.includes('selectSession('), `${name} 不应切换当前会话`)
   }
+})
+
+test('首页顶栏只剩深浅主题一个按钮', () => {
+  const start = sessions.indexOf('class="topbar-actions"')
+  assert.notEqual(start, -1, '缺少顶栏动作区')
+  const bar = sessions.slice(start, sessions.indexOf('</view>', start))
+  assert.ok(bar.includes('@click="toggleTheme"'), '顶栏缺少深浅主题切换')
+  // 注释会被算进这段源码，先剥掉再断言，否则注释里提到的入口名会误报。
+  const code = bar.replace(/<!--[\s\S]*?-->/g, '')
+  const handlers = [...code.matchAll(/@click="([a-zA-Z]+)"/g)].map((m) => m[1])
+  assert.deepEqual(handlers, ['toggleTheme'], `顶栏只该留主题切换，却还有 ${handlers.join(' / ')}`)
+  // 设置 / 收藏 / 应用 / 进化 / 新建两类全部收进右下角加号。
+  for (const text of ['设置', '收藏', '应用', '进化', '新建任务', '新建项目']) {
+    assert.ok(!code.includes(`'${text}'`), `顶栏不应再出现「${text}」`)
+  }
+})
+
+test('右下角加号展开成六个入口，顺序与文案都在', () => {
+  const maskStart = sessions.indexOf('class="fab-mask"')
+  const stackStart = sessions.indexOf('class="fab-stack"')
+  assert.notEqual(maskStart, -1, '展开后需要一层遮罩来点掉菜单')
+  assert.ok(maskStart < stackStart, '遮罩应在加号之前渲染')
+  const stack = sessions.slice(stackStart, sessions.indexOf('class="version-chip"', stackStart))
+  assert.ok(stack.includes('@click="toggleFab"'), '加号没有切展开态')
+  const picks = [...stack.matchAll(/@click="(pick[a-zA-Z]+)"/g)].map((m) => m[1])
+  assert.deepEqual(
+    picks,
+    ['pickSettings', 'pickFavorites', 'pickApps', 'pickEvolution', 'pickNewProject', 'pickNewTask'],
+    `加号菜单应有六项，实际为 ${picks.join(' / ')}`
+  )
+  // 每个入口都要有一句落到哪，否则六项看着一样。
+  assert.equal((stack.match(/class="fab-item-hint"/g) || []).length, 6, '六项都要带说明行')
+})
+
+test('加号里的六项各自接到原流程，且菜单能被收起', () => {
+  const method = (name) => {
+    const start = sessions.indexOf(`    ${name}() {`)
+    assert.notEqual(start, -1, `缺少 ${name}`)
+    return sessions.slice(start, sessions.indexOf('\n    },', start))
+  }
+  assert.ok(method('toggleFab').includes('this.fabOpen = !this.fabOpen'))
+  const targets = {
+    pickSettings: 'this.openSettings()',
+    pickFavorites: 'this.openFavorites()',
+    pickApps: 'this.openApps()',
+    pickEvolution: 'this.openEvolution()',
+    pickNewProject: 'this.openCreator()',
+    pickNewTask: 'this.newChat()'
+  }
+  for (const [name, call] of Object.entries(targets)) {
+    const body = method(name)
+    assert.ok(body.includes('this.fabOpen = false'), `${name} 点了之后要先收起菜单`)
+    assert.ok(body.includes(call), `${name} 没有接回原流程（缺 ${call}）`)
+  }
+  // 切走页面与返回键都要能收起菜单，否则回首页会看到一个半开的菜单。
+  const hide = sessions.slice(sessions.indexOf('  onHide() {'), sessions.indexOf('}', sessions.indexOf('  onHide() {')))
+  assert.ok(hide.includes('this.fabOpen = false'), 'onHide 没有收起加号菜单')
+  const back = sessions.slice(sessions.indexOf('  onBackPress() {'), sessions.indexOf('this.menuVisible = false', sessions.indexOf('  onBackPress() {')))
+  assert.ok(back.includes('this.fabOpen'), '返回键没有先收起加号菜单')
 })
 
 test('文件页优先按 URL 里的会话 id 取任务名和工作目录', () => {

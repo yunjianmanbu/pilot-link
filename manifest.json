@@ -1,94 +1,117 @@
 {
-  "name": "Pilot Link",
-  "appid": "__UNI__71B4F08",
-  "description": "Pilot Link：手机端连接你电脑上的 Pilot 智能体，查看会话、继续对话、审批工具调用。消息端到端加密。",
-  "versionName": "1.1.35",
-  "versionCode": "168",
-  "transformPx": false,
-  "app-plus": {
-    "usingComponents": true,
-    "nvueStyleCompiler": "uni-app",
-    "compilerVersion": 3,
-    "darkmode": true,
-    "compatible": {
-      "ignoreVersion": true
-    },
-    "splashscreen": {
-      "alwaysShowBeforeRender": true,
-      "waiting": true,
-      "autoclose": true,
-      "delay": 0
-    },
-    "modules": {
-      "Barcode": {},
-      "Share": {}
-    },
-    "distribute": {
-      "android": {
-        "packagename": "cc.medpilot.pilot",
-        "permissions": [
-          "<uses-permission android:name=\"android.permission.INTERNET\"/>",
-          "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>",
-          "<uses-permission android:name=\"android.permission.ACCESS_WIFI_STATE\"/>",
-          "<uses-permission android:name=\"android.permission.CAMERA\"/>",
-          "<uses-feature android:name=\"android.hardware.camera\"/>",
-          "<uses-feature android:name=\"android.hardware.camera.autofocus\"/>",
-          "<uses-permission android:name=\"android.permission.VIBRATE\"/>",
-          "<uses-permission android:name=\"android.permission.WAKE_LOCK\"/>",
-          "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\"/>",
-          "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_DATA_SYNC\"/>",
-          "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_SPECIAL_USE\"/>",
-          "<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/>",
-          "<uses-permission android:name=\"android.permission.CHANGE_WIFI_STATE\"/>",
-          "<uses-permission android:name=\"android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS\"/>",
-          "<uses-permission android:name=\"android.permission.REQUEST_INSTALL_PACKAGES\"/>"
-        ],
-        "minSdkVersion": 23,
-        "targetSdkVersion": 35,
-        "abiFilters": [
-          "armeabi-v7a",
-          "arm64-v8a"
-        ]
-      },
-      "ios": {
-        "deviceType": [
-          "iphone",
-          "ipad"
-        ],
-        "dSYMs": false,
-        "privacyDescription": {
-          "NSCameraUsageDescription": "用于扫描电脑上的配对二维码。"
+    "name" : "Pilot Link",
+    "appid" : "__UNI__71B4F08",
+    "description" : "Pilot Link：手机端连接你电脑上的 Pilot 智能体，查看会话、继续对话、审批工具调用。消息端到端加密。",
+    "versionName" : "1.5.5",
+    "versionCode" : "205",
+    "transformPx" : false,
+    "app-plus" : {
+        "usingComponents" : true,
+        "nvueStyleCompiler" : "uni-app",
+        "compilerVersion" : 3,
+        "darkmode" : true,
+        "compatible" : {
+            "ignoreVersion" : true
+        },
+        "splashscreen" : {
+            "alwaysShowBeforeRender" : true,
+            "waiting" : true,
+            "autoclose" : true,
+            "delay" : 0
+        },
+        "modules" : {
+            "Barcode" : {},
+            "Share" : {}
+        },
+        "distribute" : {
+            "android" : {
+                "packagename" : "cc.medpilot.pilot",
+                "permissions" : [
+                    "<uses-permission android:name=\"android.permission.INTERNET\"/>",
+                    "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>",
+                    "<uses-permission android:name=\"android.permission.ACCESS_WIFI_STATE\"/>",
+                    "<uses-permission android:name=\"android.permission.CAMERA\"/>",
+                    "<uses-permission android:name=\"android.permission.RECORD_AUDIO\"/>",
+                    "<uses-feature android:name=\"android.hardware.camera\"/>",
+                    "<uses-feature android:name=\"android.hardware.camera.autofocus\"/>",
+                    "<uses-permission android:name=\"android.permission.VIBRATE\"/>",
+                    "<uses-permission android:name=\"android.permission.WAKE_LOCK\"/>",
+                    "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\"/>",
+                    "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_DATA_SYNC\"/>",
+                    "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_SPECIAL_USE\"/>",
+                    "<uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\"/>",
+                    "<uses-permission android:name=\"android.permission.CHANGE_WIFI_STATE\"/>",
+                    "<uses-permission android:name=\"android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS\"/>",
+                    "<uses-permission android:name=\"android.permission.REQUEST_INSTALL_PACKAGES\"/>"
+                ],
+                "minSdkVersion" : 23,
+                "targetSdkVersion" : 35,
+                "abiFilters" : [ "armeabi-v7a", "arm64-v8a" ]
+            },
+            "ios" : {
+                "deviceType" : [ "iphone", "ipad" ],
+                "dSYMs" : false,
+                "privacyDescription" : {
+                    "NSCameraUsageDescription" : "用于扫描电脑上的配对二维码。",
+                    "NSMicrophoneUsageDescription" : "用于把说话内容转成文字填入输入框；只在点语音按钮录音时使用，音频只在电脑端转写。",
+                    "NSLocalNetworkUsageDescription" : "用于在你的局域网内连接电脑上的 Pilot 服务。",
+                    "NSPhotoLibraryUsageDescription" : "用于从相册选择图片发送给电脑上的 Pilot。",
+                    "NSPhotoLibraryAddUsageDescription" : "用于把图片保存到相册。"
+                }
+            },
+            "icons" : {
+                "android" : {
+                    "mdpi" : "static/icons/48.png",
+                    "hdpi" : "static/icons/72.png",
+                    "xhdpi" : "static/icons/96.png",
+                    "xxhdpi" : "static/icons/144.png",
+                    "xxxhdpi" : "static/icons/192.png"
+                },
+                "ios" : {
+                    "appstore" : "static/icons/ios/1024.png",
+                    "iphone" : {
+                        "app@2x" : "static/icons/ios/120.png",
+                        "app@3x" : "static/icons/ios/180.png",
+                        "notification@2x" : "static/icons/ios/40.png",
+                        "notification@3x" : "static/icons/ios/60.png",
+                        "settings@2x" : "static/icons/ios/58.png",
+                        "settings@3x" : "static/icons/ios/87.png",
+                        "spotlight@2x" : "static/icons/ios/80.png",
+                        "spotlight@3x" : "static/icons/ios/120.png"
+                    },
+                    "ipad" : {
+                        "app" : "static/icons/ios/76.png",
+                        "app@2x" : "static/icons/ios/152.png",
+                        "notification" : "static/icons/ios/20.png",
+                        "notification@2x" : "static/icons/ios/40.png",
+                        "proapp@2x" : "static/icons/ios/167.png",
+                        "settings" : "static/icons/ios/29.png",
+                        "settings@2x" : "static/icons/ios/58.png",
+                        "spotlight" : "static/icons/ios/40.png",
+                        "spotlight@2x" : "static/icons/ios/80.png"
+                    }
+                }
+            },
+            "sdkConfigs" : {}
+        },
+        "safearea" : {
+            "background" : "#000000",
+            "bottom" : {
+                "offset" : "none"
+            }
         }
-      },
-      "icons": {
-        "android": {
-          "mdpi": "static/icons/48.png",
-          "hdpi": "static/icons/72.png",
-          "xhdpi": "static/icons/96.png",
-          "xxhdpi": "static/icons/144.png",
-          "xxxhdpi": "static/icons/192.png"
-        }
-      },
-      "sdkConfigs": {}
     },
-    "safearea": {
-      "background": "#000000",
-      "bottom": {
-        "offset": "none"
-      }
+    "quickapp" : {},
+    "mp-weixin" : {},
+    "h5" : {
+        "title" : "Pilot Link",
+        "router" : {
+            "mode" : "hash",
+            "base" : "./"
+        }
+    },
+    "vueVersion" : "3",
+    "uniStatistics" : {
+        "enable" : false
     }
-  },
-  "quickapp": {},
-  "mp-weixin": {},
-  "h5": {
-    "title": "Pilot Link",
-    "router": {
-      "mode": "hash",
-      "base": "./"
-    }
-  },
-  "vueVersion": "3",
-  "uniStatistics": {
-    "enable": false
-  }
 }

@@ -1,7 +1,7 @@
 <template>
   <!--
     会话资源合并页：五个分类共用一条标签条。
-    任务行上的快捷入口不进来，它们各有独立页面（链接 / 工具 / 记忆 / 知识库 / 文件）。
+    任务行上的快捷入口不进来，它们各有独立页面（链接 / 工具 / 记忆 / 会话记录 / 文件）。
   -->
   <view class="page-host" :class="[{ 'theme-light': store.theme === 'light' }, 'accent-' + store.accent, 'btn-scheme-' + store.buttonScheme, 'font-' + store.fontSize, 'contrast-' + store.contrast, 'saturation-' + store.saturation]">
     <session-resources

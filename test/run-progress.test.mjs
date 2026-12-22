@@ -15,7 +15,8 @@ import {
   RUN_PROGRESS_MIN_MS,
   formatRunElapsed,
   runElapsedLabel,
-  runProgressParts
+  runProgressParts,
+  runStepBudgetLabel
 } from '../lib/run-progress.js'
 
 test('时长格式与电脑端一致：12s / 1m 35s', () => {
@@ -61,4 +62,22 @@ test('startedAt 是字符串（会话快照里就是这样）也能算', () => {
   const now = Date.parse(startedAt) + 42_000
   // 字符串时间戳在 store 里已 toMillis 过，这里验证纯函数不会把它当成数字。
   assert.equal(runElapsedLabel(startedAt, now), '')
+})
+
+test('步数预算：拿得到上限时给「步 / 上限」', () => {
+  assert.equal(runStepBudgetLabel({ step: 12, stepLimit: 300 }), '12 / 300')
+  // 上限边跑边涨也能直接反映，不需要页面另算。
+  assert.equal(runStepBudgetLabel({ step: 150, stepLimit: 400 }), '150 / 400')
+  assert.equal(runStepBudgetLabel({ step: 3.9, stepLimit: 200 }), '3 / 200')
+})
+
+test('步数预算：没有上限或上限不大于步号时为空串', () => {
+  // 旧事件、无预算的运行、只从会话快照恢复的 run 都没有 stepLimit。
+  assert.equal(runStepBudgetLabel({ step: 12 }), '')
+  assert.equal(runStepBudgetLabel({ step: 12, stepLimit: 0 }), '')
+  assert.equal(runStepBudgetLabel({ step: 12, stepLimit: 12 }), '')
+  assert.equal(runStepBudgetLabel({ step: 12, stepLimit: 'x' }), '')
+  // 步号本身不合法时也不该冒出「0 / 300」。
+  assert.equal(runStepBudgetLabel({ step: 0, stepLimit: 300 }), '')
+  assert.equal(runStepBudgetLabel(null), '')
 })

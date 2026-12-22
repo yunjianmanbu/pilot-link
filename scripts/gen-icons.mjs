@@ -1,8 +1,10 @@
 /**
  * 生成 Pilot 手机 App 的 Android 图标与启动图。
  *
- * 手机端用绿底白字：微信输入法 logo 同款绿色圆角底、白色 P、白色圆点。
- * 桌面端与官网仍用深色底品牌图形，因此通过 palette 单独覆盖。
+ * 手机端用白底黑字：与 `site/assets/logo.svg` 同一套 P 与点的几何，配色反转为
+ * 白底、黑色 P、黑色圆点（右下角圆点与 P 同色，即产品版的「点跟 P 同色」规则，
+ * 只是底色不同）。桌面端与官网是深色底 + 白色 P + 白点，开发版把点换成品牌绿，
+ * 因此通过 palette 单独覆盖。
  * 纯 Node 实现，不依赖 ImageMagick / sharp。
  *
  * 用法：node scripts/gen-icons.mjs
@@ -15,12 +17,13 @@ import { encodePng, renderIcon, sample } from './brand-icon.mjs'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const SS = 4
 
-// 取自微信输入法 logo 的绿色（#28D699），配白色圆角正体 p 与右下角圆点。
+// 白底黑 P 黑点：手机图标只有产品通道，圆点与 P 同色（白底上白点会看不见）。
 const APP_ICON_PALETTE = {
-  background: [40, 214, 153],
-  dot: [255, 255, 255],
+  background: [255, 255, 255],
+  ink: [0, 0, 0],
+  dot: [0, 0, 0],
   dotCenter: [47.5, 47.5],
-  dotRadius: 5,
+  dotRadius: 5.5,
   glyph: 'squareP'
 }
 
@@ -71,7 +74,7 @@ writeFileSync(resolve(iconDir, 'maskable-512.png'), renderMaskable(512))
 process.stdout.write('icons/maskable-512.png\n')
 
 // 启动图：保持旧 splash.9.png 的 9-patch 结构（顶部/左侧两侧为可拉伸区，
-// 中间 97..288 固定），背景 #0f1115，Pilot 图标居中。
+// 中间 97..288 固定），背景与图标同为白色，Pilot 图标居中。
 function renderSplash(size = 386) {
   const rgba = Buffer.alloc(size * size * 4)
   const logoSize = Math.round(size * 0.46)
@@ -96,9 +99,9 @@ function renderSplash(size = 386) {
         }
         continue
       }
-      let sr = 15 * SS * SS
-      let sg = 17 * SS * SS
-      let sb = 23 * SS * SS
+      let sr = 255 * SS * SS
+      let sg = 255 * SS * SS
+      let sb = 255 * SS * SS
       for (let sy = 0; sy < SS; sy++) {
         for (let sx = 0; sx < SS; sx++) {
           const x = px + (sx + 0.5) / SS
@@ -107,9 +110,9 @@ function renderSplash(size = 386) {
           const iy = (y - offset) * scale
           const color = sample(ix, iy, APP_ICON_PALETTE)
           if (!color) continue
-          sr = sr - 15 + color[0]
-          sg = sg - 17 + color[1]
-          sb = sb - 23 + color[2]
+          sr = sr - 255 + color[0]
+          sg = sg - 255 + color[1]
+          sb = sb - 255 + color[2]
         }
       }
       rgba[index] = Math.round(sr / (SS * SS))

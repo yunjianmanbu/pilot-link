@@ -1,13 +1,20 @@
 /**
  * Pilot 品牌图标几何与 PNG 编码。
  *
- * 与 site/assets/logo.svg 保持一致：深色圆角底、白色正体圆角 P、右下角绿色圆点。
+ * 与 site/assets/logo.svg 保持一致：深色圆角底、白色正体圆角 P。
+ *
+ * 右下角圆点是唯一区分两个构建通道的地方：产品版是白点（与 P 同色），
+ * 开发版是绿点（`GREEN`）。同一台机器上装了两套时，任务栏、Alt+Tab、
+ * 托盘与安装包图标都靠这一点分辨，所以默认值（不传 palette.dot）必须是
+ * 产品版的白点，开发版由调用方显式传绿。
+ *
  * 纯 Node 实现（zlib 编码 PNG），不依赖 ImageMagick / sharp。
  */
 
 import { deflateSync } from 'node:zlib'
 
 export const BG = [16, 28, 45]
+/** 开发版圆点色。产品版用白色，见 `sample` 的默认值。 */
 export const GREEN = [74, 222, 128]
 const WHITE = [255, 255, 255]
 const SS = 4
@@ -160,11 +167,12 @@ function squarePDistance(x, y) {
 /**
  * 在 64×64 坐标系里采样一个点，返回 [r,g,b,a]；圆角外返回 null。
  * palette 可覆盖底色、圆点位置/大小和字形。默认使用最新的正体圆角 P；
- * 桌面端深色底、白色 P、右下角绿点，手机端绿底白色 P、白点。
+ * 桌面端深色底、白色 P、右下角白点（产品版），开发版显式传 `dot: GREEN`；
+ * 手机端白底、黑色 P、黑色圆点（传 `ink` 与 `dot`）。
  */
 export function sample(x, y, palette = {}) {
   const background = palette.background ?? BG
-  const dot = palette.dot ?? GREEN
+  const dot = palette.dot ?? WHITE
   // 字形颜色默认白色；浅底深字（如 Pilot Client 的白底黑 P）由调用方覆盖。
   const ink = palette.ink ?? WHITE
   const dotX = palette.dotCenter?.[0] ?? 47.5

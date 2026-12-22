@@ -65,9 +65,10 @@ function fakePlus({ platform = 'Android', withWindow = true, appearance = null }
 test('深色主题把状态栏、导航栏和窗口底色改成页面底色，并清掉浅色图标标记', () => {
   const { plus, calls } = fakePlus()
   applyNavBarColor('dark', plus)
-  assert.equal(calls.statusBar, 'color:#050505')
-  assert.equal(calls.navigationBar, 'color:#050505')
-  assert.equal(calls.background.color, 'color:#050505')
+  // 默认配色 dream 的 --bg 是 #191c22，标准对比度档会把它微提亮到 #1d2027。
+  assert.equal(calls.statusBar, 'color:#1d2027')
+  assert.equal(calls.navigationBar, 'color:#1d2027')
+  assert.equal(calls.background.color, 'color:#1d2027')
   // 浅色状态栏图标与浅色导航栏图标都要清掉，同时保留其他系统 UI 标记。
   assert.equal(calls.flags & 0x2000, 0)
   assert.equal(calls.flags & 0x10, 0)
@@ -77,13 +78,21 @@ test('深色主题把状态栏、导航栏和窗口底色改成页面底色，�
 test('浅色主题使用浅色状态栏/导航栏并打开深色图标', () => {
   const { plus, calls } = fakePlus()
   applyNavBarColor('light', plus)
-  assert.equal(calls.statusBar, 'color:#fbfbfb')
-  assert.equal(calls.navigationBar, 'color:#fbfbfb')
-  assert.equal(calls.background.color, 'color:#fbfbfb')
+  assert.equal(calls.statusBar, 'color:#f7f7f7')
+  assert.equal(calls.navigationBar, 'color:#f7f7f7')
+  assert.equal(calls.background.color, 'color:#f7f7f7')
   // 0x2000 = SYSTEM_UI_FLAG_LIGHT_STATUS_BAR，0x10 = LIGHT_NAVIGATION_BAR。
   assert.equal(calls.flags & 0x2000, 0x2000)
   assert.equal(calls.flags & 0x10, 0x10)
   assert.equal(calls.flags & 0x1000, 0x1000)
+})
+
+test('黑白主题仍是纯黑纯白底色', () => {
+  const { plus, calls } = fakePlus()
+  applyNavBarColor('dark', plus, 'graphite')
+  assert.equal(calls.statusBar, 'color:#050505')
+  assert.equal(calls.navigationBar, 'color:#050505')
+  assert.equal(calls.background.color, 'color:#050505')
 })
 
 test('暖白使用米白/暖黑底色', () => {
@@ -206,7 +215,7 @@ test('鸿蒙（HarmonyOS）同样应用系统栏配色', () => {
   // 浅色主题必须把状态栏图标切成深色。
   const harmony = fakePlus({ platform: 'HarmonyOS' })
   applyNavBarColor('light', harmony.plus)
-  assert.equal(harmony.calls.statusBar, 'color:#fbfbfb')
+  assert.equal(harmony.calls.statusBar, 'color:#f7f7f7')
   assert.equal(harmony.calls.flags & 0x2000, 0x2000)
 })
 

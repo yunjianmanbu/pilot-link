@@ -4,7 +4,7 @@
       "path": "pages/launch/index",
       "style": {
         "navigationStyle": "custom",
-        "backgroundColor": "#000000",
+        "backgroundColor": "#191c22",
         "app-plus": {
           "titleNView": false,
           "bounce": "none"
@@ -15,7 +15,7 @@
       "path": "pages/pair/index",
       "style": {
         "navigationStyle": "custom",
-        "backgroundColor": "#000000",
+        "backgroundColor": "#191c22",
         "app-plus": {
           "titleNView": false,
           "bounce": "none"
@@ -26,7 +26,7 @@
       "path": "pages/sessions/index",
       "style": {
         "navigationStyle": "custom",
-        "backgroundColor": "#000000",
+        "backgroundColor": "#191c22",
         "app-plus": {
           "titleNView": false,
           "bounce": "none"
@@ -37,7 +37,7 @@
       "path": "pages/tasks/index",
       "style": {
         "navigationStyle": "custom",
-        "backgroundColor": "#000000",
+        "backgroundColor": "#191c22",
         "app-plus": {
           "titleNView": false,
           "bounce": "none"
@@ -48,7 +48,7 @@
       "path": "pages/chat/index",
       "style": {
         "navigationStyle": "custom",
-        "backgroundColor": "#000000",
+        "backgroundColor": "#191c22",
         "app-plus": {
           "titleNView": false,
           "bounce": "none"
@@ -59,7 +59,7 @@
       "path": "pages/knowledge/index",
       "style": {
         "navigationStyle": "custom",
-        "backgroundColor": "#000000",
+        "backgroundColor": "#191c22",
         "app-plus": {
           "titleNView": false,
           "bounce": "none"
@@ -70,7 +70,7 @@
       "path": "pages/session-resources/index",
       "style": {
         "navigationStyle": "custom",
-        "backgroundColor": "#000000",
+        "backgroundColor": "#191c22",
         "app-plus": {
           "titleNView": false,
           "bounce": "none"
@@ -84,7 +84,19 @@
         "navigationBarBackgroundColor": "#111111",
         "navigationBarTextStyle": "white",
         "app-plus": {
-          "bounce": "none"
+          "bounce": "none",
+          "titleNView": {
+            "buttons": [
+              {
+                "type": "none",
+                "text": "✕",
+                "fontSize": "16px",
+                "color": "#ffffff",
+                "float": "right",
+                "width": "40px"
+              }
+            ]
+          }
         }
       }
     },
@@ -92,7 +104,7 @@
       "path": "pages/session-links/index",
       "style": {
         "navigationStyle": "custom",
-        "backgroundColor": "#000000",
+        "backgroundColor": "#191c22",
         "app-plus": {
           "titleNView": false,
           "bounce": "none"
@@ -103,7 +115,7 @@
       "path": "pages/session-tools/index",
       "style": {
         "navigationStyle": "custom",
-        "backgroundColor": "#000000",
+        "backgroundColor": "#191c22",
         "app-plus": {
           "titleNView": false,
           "bounce": "none"
@@ -114,7 +126,7 @@
       "path": "pages/session-memory/index",
       "style": {
         "navigationStyle": "custom",
-        "backgroundColor": "#000000",
+        "backgroundColor": "#191c22",
         "app-plus": {
           "titleNView": false,
           "bounce": "none"
@@ -125,7 +137,7 @@
       "path": "pages/settings/index",
       "style": {
         "navigationStyle": "custom",
-        "backgroundColor": "#000000",
+        "backgroundColor": "#191c22",
         "app-plus": {
           "titleNView": false,
           "bounce": "none"
@@ -136,7 +148,7 @@
       "path": "pages/files/index",
       "style": {
         "navigationStyle": "custom",
-        "backgroundColor": "#000000",
+        "backgroundColor": "#191c22",
         "app-plus": {
           "titleNView": false,
           "bounce": "none"
@@ -147,7 +159,7 @@
       "path": "pages/file/index",
       "style": {
         "navigationStyle": "custom",
-        "backgroundColor": "#000000",
+        "backgroundColor": "#191c22",
         "app-plus": {
           "titleNView": false,
           "bounce": "none"
@@ -158,7 +170,7 @@
       "path": "pages/select/index",
       "style": {
         "navigationStyle": "custom",
-        "backgroundColor": "#000000",
+        "backgroundColor": "#191c22",
         "app-plus": {
           "titleNView": false,
           "bounce": "none"
@@ -169,7 +181,18 @@
       "path": "pages/evolution/index",
       "style": {
         "navigationStyle": "custom",
-        "backgroundColor": "#000000",
+        "backgroundColor": "#191c22",
+        "app-plus": {
+          "titleNView": false,
+          "bounce": "none"
+        }
+      }
+    },
+    {
+      "path": "pages/super-pilot/index",
+      "style": {
+        "navigationStyle": "custom",
+        "backgroundColor": "#191c22",
         "app-plus": {
           "titleNView": false,
           "bounce": "none"
@@ -180,7 +203,7 @@
       "path": "pages/update/index",
       "style": {
         "navigationStyle": "custom",
-        "backgroundColor": "#000000",
+        "backgroundColor": "#191c22",
         "app-plus": {
           "titleNView": false,
           "bounce": "none"
@@ -191,7 +214,7 @@
       "path": "pages/feedback/index",
       "style": {
         "navigationStyle": "custom",
-        "backgroundColor": "#000000",
+        "backgroundColor": "#191c22",
         "app-plus": {
           "titleNView": false,
           "bounce": "none"
@@ -202,7 +225,40 @@
       "path": "pages/connect-phone/index",
       "style": {
         "navigationStyle": "custom",
-        "backgroundColor": "#000000",
+        "backgroundColor": "#191c22",
+        "app-plus": {
+          "titleNView": false,
+          "bounce": "none"
+        }
+      }
+    },
+    {
+      "path": "pages/remote-pilots/index",
+      "style": {
+        "navigationStyle": "custom",
+        "backgroundColor": "#191c22",
+        "app-plus": {
+          "titleNView": false,
+          "bounce": "none"
+        }
+      }
+    },
+    {
+      "path": "pages/apps/index",
+      "style": {
+        "navigationStyle": "custom",
+        "backgroundColor": "#191c22",
+        "app-plus": {
+          "titleNView": false,
+          "bounce": "none"
+        }
+      }
+    },
+    {
+      "path": "pages/apps/detail",
+      "style": {
+        "navigationStyle": "custom",
+        "backgroundColor": "#191c22",
         "app-plus": {
           "titleNView": false,
           "bounce": "none"
@@ -213,7 +269,7 @@
       "path": "pages/manual/index",
       "style": {
         "navigationStyle": "custom",
-        "backgroundColor": "#000000",
+        "backgroundColor": "#191c22",
         "app-plus": {
           "titleNView": false,
           "bounce": "none"
@@ -225,8 +281,8 @@
     "navigationBarTextStyle": "white",
     "navigationBarTitleText": "Pilot Link",
     "navigationBarBackgroundColor": "#000000",
-    "backgroundColor": "#000000",
-    "backgroundColorTop": "#000000",
-    "backgroundColorBottom": "#000000"
+    "backgroundColor": "#191c22",
+    "backgroundColorTop": "#191c22",
+    "backgroundColorBottom": "#191c22"
   }
 }

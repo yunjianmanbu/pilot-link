@@ -25,6 +25,28 @@
       <text v-if="!webRuntime" class="muted center">{{ t('扫不上？点电脑上二维码旁边的小字放大，或把电脑上的配对链接复制过来，粘贴到下面。') }}</text>
       <text v-else class="muted">{{ t('浏览器里不能直接调摄像头扫码，把电脑上的配对链接粘贴到下方即可。') }}</text>
 
+      <view class="divider"><text>{{ t('或输入唯一码直连') }}</text></view>
+      <view class="code-form">
+        <input
+          v-model="codeInput"
+          class="code-input"
+          type="text"
+          :maxlength="20"
+          :placeholder="t('9 位数字唯一码')"
+        />
+        <input
+          v-model="passwordInput"
+          class="code-input"
+          :maxlength="14"
+          auto-capitalize="characters"
+          :placeholder="t('6 位动态密码（每 5 分钟更换）')"
+        />
+        <button class="btn primary big block" :disabled="store.pairBusy || !codeInput || !passwordInput" @click="confirmCode">
+          {{ store.pairBusy ? t('正在配对…') : t('用唯一码连接') }}
+        </button>
+        <text class="muted center">{{ t('唯一码和密码在电脑的「手机配对」里，输入后会自动完成连接，无需在电脑上确认。') }}</text>
+      </view>
+
       <view class="divider"><text>{{ t('或粘贴配对链接') }}</text></view>
       <textarea
         v-model="link"
@@ -52,9 +74,8 @@
           <input v-model="phoneName" class="preview-input" :maxlength="40" />
         </view>
         <button class="btn primary big block" :disabled="store.pairBusy" @click="confirm">
-          {{ store.pairBusy ? t('等待电脑确认…') : t('开始配对') }}
+          {{ store.pairBusy ? t('正在配对…') : t('开始配对') }}
         </button>
-        <text v-if="store.pairBusy" class="muted center">{{ t('请回到电脑上确认这次配对。') }}</text>
       </view>
     </view>
 
@@ -75,7 +96,7 @@ import AppDialogHost from '../../components/app-dialog-host/app-dialog-host.vue'
 import { pairingPayloadFromText } from '../../lib/pairing.js'
 import { isWebRuntime } from '../../lib/platform.js'
 import { defaultPhoneName } from '../../lib/storage.js'
-import { init, pairWithPayload, store, updatePhoneName } from '../../store/index.js'
+import { init, pairWithCode, pairWithPayload, store, updatePhoneName } from '../../store/index.js'
 import { t } from '../../lib/i18n.js'
 import { closeSplash } from '../../lib/splash.js'
 
@@ -85,6 +106,8 @@ export default {
     return {
       addMode: false,
       link: '',
+      codeInput: '',
+      passwordInput: '',
       preview: null,
       phoneName: defaultPhoneName(),
       error: ''
@@ -111,7 +134,11 @@ export default {
     this.addMode = String(options?.add || '') === '1'
     init()
     this.error = store.pairError || ''
-    this.parseHash()
+    // H5 扫码进来时地址是 #/pages/pair/index?p=…（首屏自愈块把裸 #p= 改写成路由）。
+    // uni 会把 query 解析进 options，所以先看 options.p，再回退到扫地址栏。
+    const pushed = typeof options?.p === 'string' ? options.p.trim() : ''
+    if (pushed) this.applyLink(pushed)
+    else this.parseHash()
   },
   onReady() {
     // 配对页是未配对时的首页，渲染完成后最后关一次启动图。
@@ -122,8 +149,13 @@ export default {
       if (typeof location === 'undefined') return
       const href = String(location.href || '')
       const marker = href.indexOf('#p=')
-      if (marker < 0) return
-      this.applyLink(href.slice(marker))
+      if (marker >= 0) {
+        this.applyLink(href.slice(marker))
+        return
+      }
+      // 路由形式的配对链接：#/pages/pair/index?p=<base64url>。
+      const pushed = /[?&]p=([A-Za-z0-9_-]+)/.exec(href)
+      if (pushed) this.applyLink(pushed[1])
     },
     applyLink(text) {
       this.error = ''
@@ -132,7 +164,10 @@ export default {
         this.phoneName = this.phoneName || defaultPhoneName()
         if (typeof location !== 'undefined' && location.hash) {
           try {
-            history.replaceState(null, '', location.pathname)
+            // 只抹掉载荷，不能退回 location.pathname：H5 是 hash 路由，
+            // 清掉整段 hash 等于把应用踢回「找不到页面」的空白状态。
+            const keep = this.webRuntime ? '#/pages/pair/index' : location.pathname
+            history.replaceState(null, '', keep)
           } catch {
             // ignore
           }
@@ -157,10 +192,9 @@ export default {
               return
             }
             this.link = text
-            // 扫码成功后直接开始配对：原来还要再点一次「开始配对」，中间没有
-            // 任何需要用户决定的信息，多一步只多一个放弃点。配对仍要电脑端确认，
-            // 失败时 preview 留在页面上，可以改手机名后重试。
-            if (this.applyLink(text)) void this.confirm()
+            // 扫码只解析并展示预览，等用户自己点「开始配对」：自动配对会在
+            // 二维码刚进镜头、还没对准时就触发跳转，反而更难扫到。
+            this.applyLink(text)
           },
           fail: (error) => {
             this.error = error?.errMsg?.includes('cancel')
@@ -225,6 +259,25 @@ export default {
       }
       uni.reLaunch({ url: '/pages/sessions/index' })
     },
+    async confirmCode() {
+      if (store.pairBusy) return
+      this.error = ''
+      updatePhoneName(this.phoneName)
+      const ok = await pairWithCode({
+        code: this.codeInput,
+        password: this.passwordInput
+      })
+      if (!ok) {
+        this.error = store.pairError || t("唯一码或密码不正确")
+        return
+      }
+      uni.showToast({ title: this.addMode ? t("已添加电脑") : t("配对成功"), icon: 'none' })
+      if (this.addMode) {
+        setTimeout(() => this.goBack(), 500)
+        return
+      }
+      uni.reLaunch({ url: '/pages/sessions/index' })
+    },
     goSessions() {
       uni.reLaunch({ url: '/pages/sessions/index' })
     },
@@ -247,12 +300,13 @@ export default {
   align-items: center;
   margin-bottom: 40rpx;
 }
-/* App 品牌图标：绿底白色 P + 右下角白点，圆角与图标自身的 14.5/64 比例对齐（112rpx×0.226≈26rpx）。 */
+/* App 品牌图标：白底黑色 P + 右下角黑点，圆角与图标自身的 14.5/64 比例对齐（112rpx×0.226≈26rpx）。
+   阴影用中性灰而不是绿色：白底图标配绿晕会读成「绿色 logo」，深色主题下尤其明显。 */
 .logo {
   width: 112rpx;
   height: 112rpx;
   border-radius: 26rpx;
-  box-shadow: 0 12rpx 30rpx rgba(74, 222, 128, 0.24);
+  box-shadow: 0 12rpx 30rpx rgba(0, 0, 0, 0.28);
 }
 .pair-title {
   margin-top: 28rpx;
@@ -302,6 +356,22 @@ export default {
   color: var(--text);
   font-size: calc(25rpx * var(--font-scale));
   line-height: 1.5;
+}
+.code-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+.code-input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 88rpx;
+  padding: 0 22rpx;
+  background: var(--input-bg);
+  border-radius: 16rpx;
+  color: var(--text);
+  font-size: calc(30rpx * var(--font-scale));
+  letter-spacing: 4rpx;
 }
 .row-actions {
   display: flex;

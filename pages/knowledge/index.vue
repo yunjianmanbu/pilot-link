@@ -1,11 +1,11 @@
 <template>
   <view class="page knowledge-page" :class="[{ 'theme-light': store.theme === 'light' }, 'accent-' + store.accent, 'btn-scheme-' + store.buttonScheme, 'font-' + store.fontSize, 'contrast-' + store.contrast, 'saturation-' + store.saturation]">
     <view class="kn-header">
-      <view class="kn-topbar">
+      <view class="page-topbar kn-topbar">
         <view class="kn-back" @click="back"><view class="back-arrow"></view></view>
-        <view class="kn-titles">
-          <text class="kn-title">{{ pageTitle }}</text>
-          <text class="kn-subtitle">{{ subtitle }}</text>
+        <view class="page-topbar-titles">
+          <text class="page-topbar-title">{{ pageTitle }}</text>
+          <text class="page-topbar-subtitle">{{ subtitle }}</text>
         </view>
         <text v-if="sessionId && scope === 'session'" class="kn-action" @click="openChat">{{ t('原会话') }}</text>
       </view>
@@ -21,22 +21,22 @@
         >{{ option.label }}</text>
       </view>
 
-      <view v-if="offline" class="kn-banner">
-        <text class="kn-banner-text">{{ t('电脑端离线，当前显示这台手机上缓存的会话记录。') }}</text>
+      <view v-if="offline" class="page-notice">
+        <text class="page-notice-text">{{ t('电脑端离线，当前显示这台手机上缓存的会话记录。') }}</text>
       </view>
 
-      <view class="kn-search">
-        <text class="kn-search-icon">⌕</text>
+      <view class="page-search">
+        <text class="page-search-icon">⌕</text>
         <input
           v-model="query"
-          class="kn-search-input"
+          class="page-search-input"
           type="text"
           confirm-type="search"
           :placeholder="searchPlaceholder"
-          placeholder-class="kn-placeholder"
+          placeholder-class="page-search-placeholder"
           @confirm="runSearchNow"
         />
-        <text v-if="query" class="kn-search-clear" @click="clearQuery">×</text>
+        <text v-if="query" class="page-search-clear" @click="clearQuery">×</text>
       </view>
 
       <view class="kn-meta">
@@ -59,21 +59,21 @@
 
     <scroll-view class="kn-scroll" scroll-y :show-scrollbar="false">
       <view class="kn-content">
-        <view v-if="error" class="kn-error">{{ error }}</view>
+        <view v-if="error" class="page-notice is-error">{{ error }}</view>
 
         <template v-if="scope !== 'session'">
-          <view v-if="!query.trim()" class="kn-empty">
-            <text class="kn-empty-title">{{ t('搜索知识库') }}</text>
-            <text class="kn-empty-hint">
+          <view v-if="!query.trim()" class="page-empty">
+            <text class="page-empty-title">{{ t('搜索会话记录') }}</text>
+            <text class="page-empty-hint">
               {{ scope === 'project' ? t('输入关键词，在这个项目的所有会话里查找。') : t('输入关键词，在所有工作区的会话里查找。') }}
             </text>
           </view>
-          <view v-else-if="loading && hits.length === 0" class="kn-empty">
-            <text class="kn-empty-title">{{ t('正在搜索…') }}</text>
+          <view v-else-if="loading && hits.length === 0" class="page-empty">
+            <text class="page-empty-title">{{ t('正在搜索…') }}</text>
           </view>
-          <view v-else-if="hits.length === 0" class="kn-empty">
-            <text class="kn-empty-title">{{ t('没有找到相关内容') }}</text>
-            <text class="kn-empty-hint">{{ t('换一个关键词试试，指令和回复都会参与搜索。') }}</text>
+          <view v-else-if="hits.length === 0" class="page-empty">
+            <text class="page-empty-title">{{ t('没有找到相关内容') }}</text>
+            <text class="page-empty-hint">{{ t('换一个关键词试试，指令和回复都会参与搜索。') }}</text>
           </view>
           <view
             v-for="(hit, index) in hits"
@@ -94,19 +94,19 @@
         </template>
 
         <template v-else>
-          <view v-if="!sessionId" class="kn-empty">
-            <text class="kn-empty-title">{{ t('还没有选择会话') }}</text>
-            <text class="kn-empty-hint">{{ t('从会话页右上角的「知识」进入当前会话的知识库。') }}</text>
+          <view v-if="!sessionId" class="page-empty">
+            <text class="page-empty-title">{{ t('还没有选择会话') }}</text>
+            <text class="page-empty-hint">{{ t('从会话页「更多」里的「会话」进入当前会话的记录。') }}</text>
           </view>
 
-          <view v-else-if="loading && displayPairs.length === 0" class="kn-empty">
-            <text class="kn-empty-title">{{ t('正在整理会话…') }}</text>
-            <text class="kn-empty-hint">{{ t('把每一轮指令和对应的回复配对后显示在这里。') }}</text>
+          <view v-else-if="loading && displayPairs.length === 0" class="page-empty">
+            <text class="page-empty-title">{{ t('正在整理会话…') }}</text>
+            <text class="page-empty-hint">{{ t('把每一轮指令和对应的回复配对后显示在这里。') }}</text>
           </view>
 
-          <view v-else-if="displayPairs.length === 0" class="kn-empty">
-            <text class="kn-empty-title">{{ query.trim() ? t('没有找到相关内容') : t('还没有可整理的对话') }}</text>
-            <text class="kn-empty-hint">
+          <view v-else-if="displayPairs.length === 0" class="page-empty">
+            <text class="page-empty-title">{{ query.trim() ? t('没有找到相关内容') : t('还没有可整理的对话') }}</text>
+            <text class="page-empty-hint">
               {{ query.trim() ? t('换一个关键词试试，指令和回复都会参与搜索。') : t('在这个会话里完成一轮对话后，指令和回复会自动整理到这里。') }}
             </text>
           </view>
@@ -169,7 +169,8 @@ import {
   loadSessionKnowledge,
   onAppShow,
   searchKnowledge,
-  store
+  store,
+  workspaceNameOf
 } from '../../store/index.js'
 import { t } from '../../lib/i18n.js'
 
@@ -225,14 +226,22 @@ export default {
       return String(this.session?.workspacePath || store.currentSession?.workspacePath || '')
     },
     projectLabel() {
+      // 标题要用电脑端侧栏那个名字：应用工作区在电脑上叫「患者登记」，
+      // 目录末段只是 patient-intake 这类 id，直接当标题就成了英文目录名。
+      const named = String(
+        this.session?.workspaceName || store.currentSession?.workspaceName || ''
+      ).trim()
+      if (named) return named
+      const known = workspaceNameOf(this.projectPath)
+      if (known) return known
       const path = this.projectPath.replace(/[\\/]+$/, '')
       const parts = path.split(/[\\/]/).filter(Boolean)
       return parts[parts.length - 1] || path || t("当前项目")
     },
     pageTitle() {
-      if (this.scope === 'project') return t("项目知识库")
-      if (this.scope === 'all') return t("全部知识库")
-      return t("会话知识库")
+      if (this.scope === 'project') return t("项目会话记录")
+      if (this.scope === 'all') return t("全部会话记录")
+      return t("会话记录")
     },
     searchPlaceholder() {
       if (this.scope === 'project') return t("搜索本项目的指令和回复")
@@ -258,7 +267,7 @@ export default {
     },
     displayPairs() {
       const needle = this.searchedQuery
-      // 知识库按时间倒序：最新一轮在最上面，与电脑端面板保持一致。
+      // 会话记录按时间倒序：最新一轮在最上面，与电脑端面板保持一致。
       return sortKnowledgePairsNewestFirst(this.pairs).map((pair) => {
         const reply = String(pair.reply || '')
         const expanded = this.expanded[pair.key] === true
@@ -280,7 +289,7 @@ export default {
           time: messageTime(pair.instructionAt),
           replyTime: messageTime(pair.replyAt),
           pending: !reply,
-          // 知识库是阅读视图：指令和回复都按 Markdown 渲染，搜索命中直接标在节点里。
+          // 会话记录是阅读视图：指令和回复都按 Markdown 渲染，搜索命中直接标在节点里。
           instructionNodes: highlightMarkdownNodes(
             renderMarkdown(pair.instruction, { theme }),
             needle
@@ -533,9 +542,8 @@ export default {
 .kn-header {
   flex-shrink: 0;
 }
+/* 页头骨架来自 App.vue 的 .page-topbar，这里只留本页的间距差异。 */
 .kn-topbar {
-  display: flex;
-  align-items: center;
   gap: 10rpx;
   padding: 4rpx 2rpx 18rpx;
 }
@@ -552,25 +560,6 @@ export default {
   margin-right: 2rpx;
   color: var(--accent-soft);
   flex-shrink: 0;
-}
-.kn-titles {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.kn-title {
-  color: var(--text-strong);
-  font-size: calc(34rpx * var(--font-scale));
-  font-weight: 650;
-}
-.kn-subtitle {
-  margin-top: 6rpx;
-  color: var(--muted);
-  font-size: calc(22rpx * var(--font-scale));
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .kn-action {
   flex-shrink: 0;
@@ -648,49 +637,6 @@ export default {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.kn-banner {
-  margin-bottom: 16rpx;
-  padding: 16rpx 20rpx;
-  border-radius: 14rpx;
-  background: var(--pause-soft);
-}
-.kn-banner-text {
-  color: var(--text);
-  font-size: calc(23rpx * var(--font-scale));
-  line-height: 1.5;
-}
-.kn-search {
-  display: flex;
-  align-items: center;
-  gap: 12rpx;
-  height: 82rpx;
-  padding: 0 20rpx;
-  border-radius: 20rpx;
-  background: var(--input-bg);
-  box-sizing: border-box;
-}
-.kn-search-icon {
-  color: var(--muted);
-  font-size: calc(30rpx * var(--font-scale));
-  line-height: 1;
-  flex-shrink: 0;
-}
-.kn-search-input {
-  flex: 1;
-  min-width: 0;
-  color: var(--text);
-  font-size: calc(27rpx * var(--font-scale));
-}
-.kn-placeholder {
-  color: var(--dim);
-}
-.kn-search-clear {
-  color: var(--muted);
-  font-size: calc(34rpx * var(--font-scale));
-  line-height: 1;
-  padding: 4rpx 8rpx;
-  flex-shrink: 0;
-}
 .kn-meta {
   display: flex;
   align-items: center;
@@ -724,34 +670,6 @@ export default {
 .kn-content {
   /* 顶部留白让第一张卡片的上方光晕有地方画。 */
   padding: 12rpx 28rpx calc(60rpx + env(safe-area-inset-bottom));
-}
-.kn-error {
-  margin-bottom: 14rpx;
-  padding: 16rpx 20rpx;
-  border-radius: 14rpx;
-  background: var(--stop-soft);
-  color: var(--stop);
-  font-size: calc(22rpx * var(--font-scale));
-}
-.kn-empty {
-  margin-top: 30rpx;
-  padding: 44rpx 30rpx;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12rpx;
-  border-radius: 18rpx;
-  background: var(--surface);
-}
-.kn-empty-title {
-  color: var(--text);
-  font-size: calc(27rpx * var(--font-scale));
-}
-.kn-empty-hint {
-  color: var(--dim);
-  font-size: calc(22rpx * var(--font-scale));
-  line-height: 1.6;
-  text-align: center;
 }
 .kn-pair {
   margin-bottom: 20rpx;

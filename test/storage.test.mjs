@@ -198,6 +198,10 @@ test('对比度与饱和度读取会过滤手改的存储值', () => {
 
 test('主题配色只接受内置预设', () => {
   reset()
+  assert.equal(storage.loadAccent(), 'dream')
+  storage.saveAccent('dream')
+  assert.equal(storage.loadAccent(), 'dream')
+  storage.saveAccent('graphite')
   assert.equal(storage.loadAccent(), 'graphite')
   storage.saveAccent('pine')
   assert.equal(storage.loadAccent(), 'pine')
@@ -214,8 +218,8 @@ test('主题配色只接受内置预设', () => {
   storage.saveAccent('claude')
   assert.equal(storage.loadAccent(), 'claude')
   storage.saveAccent('neon')
-  assert.equal(storage.loadAccent(), 'graphite')
-  assert.equal(memory.get(ACCENT_KEY), 'graphite')
+  assert.equal(storage.loadAccent(), 'dream')
+  assert.equal(memory.get(ACCENT_KEY), 'dream')
 })
 
 test('会话缓存按电脑分开保存，旧缓存迁移给第一台电脑', () => {
@@ -234,7 +238,7 @@ test('会话缓存按电脑分开保存，旧缓存迁移给第一台电脑', ()
   reset()
   memory.set(
     SESSIONS_KEY,
-    JSON.stringify({ v: 1, at: Date.now(), sessions, roots: ['E:\\a'] })
+    JSON.stringify({ v: 2, at: Date.now(), sessions, roots: ['E:\\a'] })
   )
   const migrated = storage.loadSessionsCache('device-a')
   assert.equal(migrated.sessions.length, 2)
@@ -243,6 +247,70 @@ test('会话缓存按电脑分开保存，旧缓存迁移给第一台电脑', ()
 
   storage.clearSessionsCache('device-a')
   assert.equal(storage.loadSessionsCache('device-a'), null)
+})
+
+test('会话缓存带上的工作区名称能读回，空名称不写盘', () => {
+  reset()
+  storage.saveSessionsCache(
+    'device-a',
+    [{ id: 's1', cwd: 'C:\\Users\\me\\.pilot\\apps\\patient-intake' }],
+    ['C:\\Users\\me\\.pilot\\apps\\patient-intake'],
+    {
+      'c:/users/me/.pilot/apps/patient-intake': '患者登记',
+      'c:/users/me/.pilot/apps/blank': '   '
+    }
+  )
+  const cached = storage.loadSessionsCache('device-a')
+  assert.deepEqual(cached.workspaceNames, {
+    'c:/users/me/.pilot/apps/patient-intake': '患者登记'
+  })
+
+  // 1 版缓存没有 workspaceName / workspaceNames，升级后不能继续用：
+  // 否则同一个工作区电脑端显示中文、App 首屏显示英文目录名。直接作废重拉。
+  memory.set(
+    `${SESSIONS_KEY}.device-b`,
+    JSON.stringify({ v: 1, at: Date.now(), sessions: [], roots: [] })
+  )
+  assert.equal(storage.loadSessionsCache('device-b'), null)
+
+  // 2 版缓存里这个字段缺失（早期 2 版没写）时给空对象，调用方自然退回目录末段。
+  memory.set(
+    `${SESSIONS_KEY}.device-c`,
+    JSON.stringify({ v: 2, at: Date.now(), sessions: [], roots: [] })
+  )
+  assert.deepEqual(storage.loadSessionsCache('device-c').workspaceNames, {})
+})
+
+test('会话缓存带上分批计划，断网冷启动也能看到第几批', () => {
+  reset()
+  storage.saveSessionsCache('device-a', [
+    {
+      id: 's1',
+      title: '分批的会话',
+      cwd: 'E:\\a',
+      batches: {
+        id: 'p1',
+        autoAdvance: true,
+        items: [
+          { id: 'a', title: '首页', status: 'done' },
+          { id: 'b', title: '详情', status: 'running' }
+        ]
+      }
+    }
+  ])
+  // 先确认真的写进了存储字节：只改内存对象的话这里读不到批次标题。
+  const raw = String(memory.get(`${SESSIONS_KEY}.device-a`))
+  assert.ok(raw.includes('详情'))
+  const cached = storage.loadSessionsCache('device-a')
+  assert.deepEqual(cached.sessions[0].batches.items.map((item) => item.status), [
+    'done',
+    'running'
+  ])
+
+  // 没有分批计划的会话写 null，不落垃圾对象。
+  reset()
+  storage.saveSessionsCache('device-b', [{ id: 's2', cwd: 'E:\\b' }])
+  assert.equal(storage.loadSessionsCache('device-b').sessions[0].batches, null)
 })
 
 test('待办缓存按电脑与会话分开保存，并保留已发送状态', () => {
@@ -378,14 +446,14 @@ test('会话正文缓存只保留最近消息，断网时可回读', () => {
   assert.equal(cached.nextBefore, 'before-1')
   assert.equal(cached.session.id, 's1')
   assert.equal(storage.loadHistoryCache('device-a', 'missing'), null)
-  // 知识库离线检索会一次读取这台手机上缓存的所有会话正文。
+  // 会话记录离线检索会一次读取这台手机上缓存的所有会话正文。
   assert.equal(storage.loadHistoryCacheAll('device-a').s1.messages.length, 25)
 
   storage.clearHistoryCache('device-a')
   assert.equal(storage.loadHistoryCache('device-a', 's1'), null)
 })
 
-test('会话知识库缓存按电脑保存，断网后可回读并限制条数', () => {
+test('会话记录缓存按电脑保存，断网后可回读并限制条数', () => {
   reset()
   const pairs = Array.from({ length: 90 }, (_, index) => ({
     key: `pair-${index}`,
@@ -401,7 +469,7 @@ test('会话知识库缓存按电脑保存，断网后可回读并限制条数',
     true
   )
   const cached = storage.loadKnowledgeCache('device-a', 's1')
-  // 只保留最近 80 对，避免单会话知识库无限膨胀。
+  // 只保留最近 80 对，避免单会话记录无限膨胀。
   assert.equal(cached.pairs.length, 80)
   assert.equal(cached.pairs[0].index, 11)
   assert.equal(cached.total, 90)
@@ -414,7 +482,7 @@ test('会话知识库缓存按电脑保存，断网后可回读并限制条数',
   assert.equal(storage.loadKnowledgeCache('device-a', 's1'), null)
 })
 
-test('会话知识库缓存会截断超长回复并清理过旧数据', () => {
+test('会话记录缓存会截断超长回复并清理过旧数据', () => {
   reset()
   const long = 'x'.repeat(20_000)
   storage.saveKnowledgeCache('device-a', 's1', {
@@ -431,7 +499,7 @@ test('会话知识库缓存会截断超长回复并清理过旧数据', () => {
   assert.equal(storage.loadKnowledgeCache('device-a', 's1'), null)
 })
 
-test('解除电脑时一次性清掉待办、离线队列、正文与知识库缓存', () => {
+test('解除电脑时一次性清掉待办、离线队列、正文与会话记录缓存', () => {
   reset()
   storage.saveTodosCache('device-a', 's1', [{ id: 't1', text: '待办' }])
   storage.saveScheduledCache('device-a', [

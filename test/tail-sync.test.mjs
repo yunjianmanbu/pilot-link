@@ -60,7 +60,7 @@ test('最后一条是我的提问且没有回答时用备选信号补拉一次',
   assert.equal(third.sync, true)
 })
 
-test('正在运行、正在加载、知识库定位、有更新的消息时都不打扰', () => {
+test('正在运行、正在加载、会话记录定位、有更新的消息时都不打扰', () => {
   assert.equal(decideTailSync({ ...base, remoteCount: 99, running: true }).reason, 'running')
   assert.equal(decideTailSync({ ...base, remoteCount: 99, loading: true }).reason, 'loading')
   assert.equal(decideTailSync({ ...base, remoteCount: 99, focusMessageId: 'm1' }).reason, 'pinned')

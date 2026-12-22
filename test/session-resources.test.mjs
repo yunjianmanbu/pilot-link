@@ -206,7 +206,7 @@ test('预览页的风险与来源标签和 lib 口径一致', () => {
 
 // 五个分类都只由一个组件渲染，页面壳只负责把 URL 参数传进去：
 // 合并页带标签条，行内快捷入口各进一个独立页面。
-test('会话资源组件注册并识别链接、工具、记忆、知识库、文件五个分类', () => {
+test('会话资源组件注册并识别链接、工具、记忆、会话记录、文件五个分类', () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), '..')
   const pages = JSON.parse(readFileSync(join(root, 'pages.json'), 'utf8'))
   const panel = readFileSync(
@@ -227,8 +227,8 @@ test('会话资源组件注册并识别链接、工具、记忆、知识库、�
   // 独立页面只有一种分类，标签条不能再出现。
   assert.ok(panel.includes('v-if="showTabs"'), '标签条没有按独立页面隐藏')
   assert.ok(panel.includes('return !this.single'), 'showTabs 没有依据 single 判断')
-  // 知识库与文件有独立完整页面，从会话资源页带 sessionId 跳过去。
-  assert.ok(panel.includes('/pages/knowledge/index?sessionId='), '知识库没有带上会话 ID 跳转')
+  // 会话记录与文件有独立完整页面，从会话资源页带 sessionId 跳过去。
+  assert.ok(panel.includes('/pages/knowledge/index?sessionId='), '会话记录没有带上会话 ID 跳转')
   assert.ok(panel.includes('/pages/files/index?sessionId='), '文件没有带上会话 ID 跳转')
 
   // 合并页 + 三个独立页：链接 / 工具 / 记忆各一个路由。

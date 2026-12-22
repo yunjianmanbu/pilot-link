@@ -1,15 +1,28 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { EARLIER_MAX_ROUNDS, earlierContinue } from '../lib/history-page.js'
+import { EARLIER_MAX_ROUNDS, EARLIER_MIN_ROWS, earlierContinue } from '../lib/history-page.js'
 
 // 一次「加载更早」= 一页正文。旧版电脑端会忽略 conversation 参数、仍按原始消息
-// 返回一页，此时这一页过滤后可能一条正文都没有，必须在同一次点击里继续补页。
+// 返回一页，此时这一页过滤后可能一条正文都没有、或只回一条，必须在同一次点击里
+// 继续补页，直到凑够一小批正文。
 
-test('一页里拿到正文就停下，不多请求', () => {
+test('一页正文够一批就停下，不多请求', () => {
+  assert.equal(
+    earlierContinue({ round: 0, received: 25, conversationCount: 25, hasMore: true }),
+    false
+  )
+  assert.equal(
+    earlierContinue({ round: 0, received: EARLIER_MIN_ROWS, conversationCount: EARLIER_MIN_ROWS, hasMore: true }),
+    false
+  )
+})
+
+test('只回一两条正文时继续往前补', () => {
+  // 旧电脑端一页 25 条原始消息过滤后常常只有 1–2 条正文，点一次只多一条对话。
   assert.equal(
     earlierContinue({ round: 0, received: 25, conversationCount: 2, hasMore: true }),
-    false
+    true
   )
 })
 

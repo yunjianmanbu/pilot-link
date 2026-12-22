@@ -22,7 +22,7 @@ test('对话页标题可点击改名，「更多」里也有重命名入口', ()
   assert.notEqual(optionsStart, -1, '缺少 moreOptions')
   const options = chat.slice(optionsStart, chat.indexOf('\n    },', optionsStart))
   assert.ok(options.includes("t('重命名')"), '更多菜单缺少重命名')
-  // 知识、文件之后排第三，下标要和 onMorePick 对上。
+  // 会话、文件之后排第三，下标要和 onMorePick 对上。
   assert.ok(options.indexOf("t('重命名')") > options.indexOf("t('文件')"))
 
   const pickStart = chat.indexOf('onMorePick(index) {')

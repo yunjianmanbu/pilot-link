@@ -119,7 +119,7 @@ page,
   --ok-soft: #c8dccd;
   --warn: #c9ab7c;
   --danger: #c9928d;
-  /* 功能色与主题色分开：知识、文件、暂停、停止、继续各有稳定颜色。 */
+  /* 功能色与主题色分开：会话、文件、暂停、停止、继续各有稳定颜色。 */
   --knowledge: #a7c3c4;
   --knowledge-soft: rgba(167, 195, 196, 0.14);
   --file: #8fa8c0;
@@ -297,7 +297,7 @@ page,
   font-weight: 650;
 }
 
-/* 所有卡片共用一套三层投影：会话、知识、聊天、设置、更新、配对、反馈、
+/* 所有卡片共用一套三层投影：会话、会话、聊天、设置、更新、配对、反馈、
    文件与进化页保持同一层级，阴影向四周伸出，不再只有正下方有投影。 */
 .card,
 .evo-card,
@@ -348,8 +348,115 @@ page,
   transform-origin: center;
 }
 
-/* 主题配色与电脑端预设一致；默认 graphite 保持纯黑白，其余每套都会给
+/* 主题配色与电脑端预设一致；dream 是默认配色，与 Dream 桌面客户端同一套
+   令牌（深灰蓝画布 + mint 强调色）；graphite 保持纯黑白，其余每套都会给
    页面、卡片、输入框和边框铺一层同色系浅底，切换后整个界面一起变。 */
+.accent-dream {
+  --accent: #5fe2dc;
+  --accent-ink: #07211f;
+  --accent-ink-wash: rgba(7, 33, 31, 0.1);
+  --accent-soft: #7bf0d0;
+  --accent-wash-strong: rgba(95, 226, 220, 0.65);
+  --accent-wash: rgba(95, 226, 220, 0.16);
+  --accent-wash-soft: rgba(95, 226, 220, 0.1);
+  --accent-line: rgba(95, 226, 220, 0.5);
+  --accent-line-soft: rgba(95, 226, 220, 0.32);
+  --accent-glow: rgba(95, 226, 220, 0.3);
+  --accent-gradient: linear-gradient(135deg, #7bf0d0, #35cfc7);
+  --bg: #191c22;
+  --bg-2: #1f232a;
+  --page: #14161c;
+  --bg-elevated: #1f232a;
+  --surface-float: #3f4650;
+  --bg-soft: #262b33;
+  --surface: #262b33;
+  --surface-2: #30353e;
+  --surface-3: #454c57;
+  --border: transparent;
+  --border-soft: transparent;
+  --input-bg: #14161c;
+  --line: rgba(255, 255, 255, 0.13);
+  --line-strong: rgba(255, 255, 255, 0.24);
+  --hover: rgba(223, 225, 230, 0.07);
+  --hover-strong: rgba(223, 225, 230, 0.11);
+  --text: #e4e9f0;
+  --text-strong: #f2f6fb;
+  --muted: #ccd2db;
+  --dim: #c4cad4;
+  --ok: #4ed08a;
+  --ok-soft: #8ee0ac;
+  --warn: #ed9b1f;
+  --danger: #ff747b;
+  --knowledge: #43cfc6;
+  --knowledge-soft: rgba(67, 207, 198, 0.14);
+  --file: #70a1ff;
+  --file-soft: rgba(112, 161, 255, 0.14);
+  --pause: #ed9b1f;
+  --pause-soft: rgba(237, 155, 31, 0.14);
+  --pause-line: rgba(237, 155, 31, 0.32);
+  --stop: #ff747b;
+  --stop-soft: rgba(255, 116, 123, 0.14);
+  --stop-line: rgba(255, 116, 123, 0.32);
+  --resume: #4ed08a;
+  --resume-soft: rgba(78, 208, 138, 0.14);
+  --review: #a38bff;
+  --review-soft: rgba(163, 139, 255, 0.14);
+  --overlay: rgba(9, 10, 12, 0.5);
+  --card-shadow: 0 10rpx 30rpx rgba(0, 0, 0, 0.34),
+    inset 0 2rpx 0 rgba(255, 255, 255, 0.03);
+}
+.theme-light.accent-dream {
+  --accent: #0b6b64;
+  --accent-ink: #ffffff;
+  --accent-ink-wash: rgba(255, 255, 255, 0.16);
+  --accent-soft: #0a5852;
+  --accent-wash-strong: rgba(11, 107, 100, 0.65);
+  --accent-wash: rgba(11, 107, 100, 0.12);
+  --accent-wash-soft: rgba(11, 107, 100, 0.07);
+  --accent-line: rgba(11, 107, 100, 0.5);
+  --accent-line-soft: rgba(11, 107, 100, 0.32);
+  --accent-glow: rgba(11, 107, 100, 0.24);
+  --accent-gradient: linear-gradient(135deg, #10827a, #075c56);
+  --bg: #fbfbfb;
+  --bg-2: #ffffff;
+  --page: #e3e5ea;
+  --bg-elevated: #ffffff;
+  --surface-float: #fbfbfb;
+  --bg-soft: #f2f3f5;
+  --surface: #fbfbfb;
+  --surface-2: #f2f3f5;
+  --surface-3: #e7e9ed;
+  --border: transparent;
+  --border-soft: transparent;
+  --input-bg: #f3f4f6;
+  --line: rgba(0, 0, 0, 0.12);
+  --line-strong: rgba(0, 0, 0, 0.22);
+  --text: #2a2c2f;
+  --text-strong: #1c1e21;
+  --muted: #4a4f56;
+  --dim: #555a61;
+  --ok: #437e50;
+  --ok-soft: #356641;
+  --warn: #a77118;
+  --danger: #bb433b;
+  --knowledge: #408181;
+  --knowledge-soft: rgba(64, 129, 129, 0.1);
+  --file: #3c6c98;
+  --file-soft: rgba(60, 108, 152, 0.1);
+  --pause: #a77118;
+  --pause-soft: rgba(167, 113, 24, 0.1);
+  --pause-line: rgba(167, 113, 24, 0.32);
+  --stop: #bb433b;
+  --stop-soft: rgba(187, 67, 59, 0.1);
+  --stop-line: rgba(187, 67, 59, 0.32);
+  --resume: #437e50;
+  --resume-soft: rgba(67, 126, 80, 0.1);
+  --review: #6d588d;
+  --review-soft: rgba(109, 88, 141, 0.1);
+  --overlay: rgba(0, 0, 0, 0.3);
+  --card-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.05), 0 12rpx 28rpx rgba(0, 0, 0, 0.07);
+}
+
 .accent-pine {
   --accent: #7bc6a1;
   --accent-ink: #11221a;
@@ -1030,6 +1137,112 @@ page,
   color: var(--text);
   box-sizing: border-box;
 }
+/* ==== 页面骨架公共类（DESIGN.md 第 9 节）====
+   页头 / 搜索 / 提示条 / 空态四段从这里取类，页面只写自己独有的差异。
+   数值与 DESIGN.md 的 token 表一致，新增页面不要再各写一套。 */
+.page-topbar {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  flex-shrink: 0;
+}
+.page-topbar-titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.page-topbar-title {
+  color: var(--text-strong);
+  font-size: calc(34rpx * var(--font-scale));
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.page-topbar-subtitle {
+  margin-top: 6rpx;
+  color: var(--muted);
+  font-size: calc(22rpx * var(--font-scale));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.page-search {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  height: 82rpx;
+  padding: 0 20rpx;
+  border-radius: 20rpx;
+  background: var(--input-bg);
+  box-sizing: border-box;
+}
+.page-search-icon {
+  color: var(--muted);
+  font-size: calc(30rpx * var(--font-scale));
+  line-height: 1;
+  flex-shrink: 0;
+}
+.page-search-input {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-size: calc(27rpx * var(--font-scale));
+}
+.page-search-placeholder {
+  color: var(--dim);
+}
+.page-search-clear {
+  color: var(--muted);
+  font-size: calc(34rpx * var(--font-scale));
+  line-height: 1;
+  padding: 4rpx 8rpx;
+  flex-shrink: 0;
+}
+.page-notice {
+  margin-bottom: 14rpx;
+  padding: 16rpx 20rpx;
+  border-radius: 14rpx;
+  background: var(--pause-soft);
+}
+.page-notice-text {
+  display: block;
+  color: var(--text);
+  font-size: calc(23rpx * var(--font-scale));
+  line-height: 1.5;
+}
+/* 错误条直接承载文字（不套 .page-notice-text），所以颜色与字号写在这一层。
+   不叫 .page-error：pages/tasks/index.vue 的「渲染失败兜底页」早已占用那个名字。 */
+.page-notice.is-error {
+  color: var(--stop);
+  background: var(--stop-soft);
+  font-size: calc(22rpx * var(--font-scale));
+  line-height: 1.5;
+}
+.page-empty {
+  margin-top: 30rpx;
+  padding: 44rpx 30rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12rpx;
+  border-radius: 18rpx;
+  background: var(--surface);
+}
+.page-empty-title {
+  color: var(--text);
+  font-size: calc(27rpx * var(--font-scale));
+  line-height: 1.5;
+  text-align: center;
+}
+.page-empty-hint {
+  color: var(--dim);
+  font-size: calc(22rpx * var(--font-scale));
+  line-height: 1.6;
+  text-align: center;
+  word-break: break-word;
+}
 .btn {
   display: inline-flex;
   align-items: center;
@@ -1121,7 +1334,7 @@ button::after {
     filter: brightness(0.96);
   }
 }
-/* 胶囊标签按钮：知识、文件、暂停、停止、设备操作等密集操作统一用这一档。 */
+/* 胶囊标签按钮：会话、文件、暂停、停止、设备操作等密集操作统一用这一档。 */
 .chip {
   display: inline-flex;
   align-items: center;
@@ -1203,6 +1416,44 @@ button[disabled] {
   --text-strong: #141414;
   --muted: #5f5f5f;
   --dim: #686868;
+  --line: rgba(0, 0, 0, 0.1);
+  --line-strong: rgba(0, 0, 0, 0.2);
+}
+
+.contrast-standard.accent-dream {
+  --bg: #1d2027;
+  --bg-2: #23272f;
+  --page: #181a21;
+  --bg-elevated: #23272f;
+  --surface-float: #424a54;
+  --bg-soft: #2a2f38;
+  --surface: #2a2f38;
+  --surface-2: #333943;
+  --surface-3: #484f5b;
+  --input-bg: #181a21;
+  --text: #cfd8e4;
+  --text-strong: #d8e4f3;
+  --muted: #c5cbd6;
+  --dim: #c4cad4;
+  --line: rgba(255, 255, 255, 0.1);
+  --line-strong: rgba(255, 255, 255, 0.2);
+}
+
+.theme-light.contrast-standard.accent-dream {
+  --bg: #f7f7f7;
+  --bg-2: #fbfbfb;
+  --page: #dfe1e7;
+  --bg-elevated: #fbfbfb;
+  --surface-float: #f7f7f7;
+  --bg-soft: #eeeff2;
+  --surface: #f7f7f7;
+  --surface-2: #eeeff2;
+  --surface-3: #e3e5ea;
+  --input-bg: #eff0f3;
+  --text: #3a3d41;
+  --text-strong: #2c3034;
+  --muted: #4f545c;
+  --dim: #555a61;
   --line: rgba(0, 0, 0, 0.1);
   --line-strong: rgba(0, 0, 0, 0.2);
 }
@@ -1663,6 +1914,44 @@ button[disabled] {
   --line-strong: rgba(0, 0, 0, 0.14);
 }
 
+.contrast-low.accent-dream {
+  --bg: #21242c;
+  --bg-2: #262b34;
+  --page: #1c1e27;
+  --bg-elevated: #262b34;
+  --surface-float: #454d58;
+  --bg-soft: #2d333d;
+  --surface: #2d333d;
+  --surface-2: #373d47;
+  --surface-3: #4b535f;
+  --input-bg: #1c1e27;
+  --text: #bbc8d9;
+  --text-strong: #bfd3eb;
+  --muted: #bdc5d1;
+  --dim: #c4cad4;
+  --line: rgba(255, 255, 255, 0.07);
+  --line-strong: rgba(255, 255, 255, 0.14);
+}
+
+.theme-light.contrast-low.accent-dream {
+  --bg: #f4f4f4;
+  --bg-2: #f7f7f7;
+  --page: #dbdee4;
+  --bg-elevated: #f7f7f7;
+  --surface-float: #f4f4f4;
+  --bg-soft: #eaebef;
+  --surface: #f4f4f4;
+  --surface-2: #eaebef;
+  --surface-3: #dfe2e7;
+  --input-bg: #ebecf0;
+  --text: #494c51;
+  --text-strong: #3c4046;
+  --muted: #545961;
+  --dim: #555a61;
+  --line: rgba(0, 0, 0, 0.07);
+  --line-strong: rgba(0, 0, 0, 0.14);
+}
+
 .contrast-low.accent-pine {
   --bg: #0a0f0a;
   --bg-2: #13211b;
@@ -2115,6 +2404,44 @@ button[disabled] {
   --text-strong: #0b0b0b;
   --muted: #343434;
   --dim: #393939;
+  --line: rgba(0, 0, 0, 0.18);
+  --line-strong: rgba(0, 0, 0, 0.32);
+}
+
+.contrast-high.accent-dream {
+  --bg: #181b21;
+  --bg-2: #1e2128;
+  --page: #14161c;
+  --bg-elevated: #1e2128;
+  --surface-float: #383f47;
+  --bg-soft: #23282f;
+  --surface: #23282f;
+  --surface-2: #2c3039;
+  --surface-3: #3d444d;
+  --input-bg: #14161c;
+  --text: #e5e9f0;
+  --text-strong: #e9f0f8;
+  --muted: #dfe3e8;
+  --dim: #dfe2e7;
+  --line: rgba(255, 255, 255, 0.18);
+  --line-strong: rgba(255, 255, 255, 0.32);
+}
+
+.theme-light.contrast-high.accent-dream {
+  --bg: #fbfbfb;
+  --bg-2: #fdfdfd;
+  --page: #eff0f3;
+  --bg-elevated: #fdfdfd;
+  --surface-float: #fbfbfb;
+  --bg-soft: #f6f7f8;
+  --surface: #fbfbfb;
+  --surface-2: #f6f7f8;
+  --surface-3: #f1f2f4;
+  --input-bg: #f7f8f9;
+  --text: #202124;
+  --text-strong: #181a1d;
+  --muted: #2b2e32;
+  --dim: #2f3235;
   --line: rgba(0, 0, 0, 0.18);
   --line-strong: rgba(0, 0, 0, 0.32);
 }
@@ -2595,6 +2922,66 @@ button[disabled] {
   --resume-soft: rgba(74, 119, 84, 0.1);
   --review: #6e5e87;
   --review-soft: rgba(110, 94, 135, 0.1);
+}
+
+.saturation-standard.accent-dream {
+  --accent: #4bf6ee;
+  --accent-soft: #6cffd7;
+  --accent-gradient: linear-gradient(135deg, #6cffd7, #1ee6dc);
+  --accent-wash-strong: rgba(75, 246, 238, 0.65);
+  --accent-wash: rgba(75, 246, 238, 0.16);
+  --accent-wash-soft: rgba(75, 246, 238, 0.1);
+  --accent-line: rgba(75, 246, 238, 0.5);
+  --accent-line-soft: rgba(75, 246, 238, 0.32);
+  --accent-glow: rgba(75, 246, 238, 0.3);
+  --ok: #3ae489;
+  --ok-soft: #82eca9;
+  --warn: #ff9f0d;
+  --danger: #ff747b;
+  --knowledge: #2ee4d8;
+  --knowledge-soft: rgba(46, 228, 216, 0.14);
+  --file: #70a1ff;
+  --file-soft: rgba(112, 161, 255, 0.14);
+  --pause: #ff9f0d;
+  --pause-soft: rgba(255, 159, 13, 0.14);
+  --pause-line: rgba(255, 159, 13, 0.32);
+  --stop: #ff747b;
+  --stop-soft: rgba(255, 116, 123, 0.14);
+  --stop-line: rgba(255, 116, 123, 0.32);
+  --resume: #3ae489;
+  --resume-soft: rgba(58, 228, 137, 0.14);
+  --review: #a38bff;
+  --review-soft: rgba(163, 139, 255, 0.14);
+}
+
+.theme-light.saturation-standard.accent-dream {
+  --accent: #00766d;
+  --accent-soft: #00625a;
+  --accent-gradient: linear-gradient(135deg, #009288, #00635c);
+  --accent-wash-strong: rgba(0, 118, 109, 0.65);
+  --accent-wash: rgba(0, 118, 109, 0.12);
+  --accent-wash-soft: rgba(0, 118, 109, 0.07);
+  --accent-line: rgba(0, 118, 109, 0.5);
+  --accent-line-soft: rgba(0, 118, 109, 0.32);
+  --accent-glow: rgba(0, 118, 109, 0.24);
+  --ok: #3a874b;
+  --ok-soft: #2e6d3d;
+  --warn: #bc7603;
+  --danger: #ce3228;
+  --knowledge: #368b8b;
+  --knowledge-soft: rgba(54, 139, 139, 0.1);
+  --file: #2e6da6;
+  --file-soft: rgba(46, 109, 166, 0.1);
+  --pause: #bc7603;
+  --pause-soft: rgba(188, 118, 3, 0.1);
+  --pause-line: rgba(188, 118, 3, 0.32);
+  --stop: #ce3228;
+  --stop-soft: rgba(206, 50, 40, 0.1);
+  --stop-line: rgba(206, 50, 40, 0.32);
+  --resume: #3a874b;
+  --resume-soft: rgba(58, 135, 75, 0.1);
+  --review: #6b5095;
+  --review-soft: rgba(107, 80, 149, 0.1);
 }
 
 .saturation-standard.accent-pine {
@@ -3317,6 +3704,66 @@ button[disabled] {
   --review-soft: rgba(112, 104, 125, 0.1);
 }
 
+.saturation-low.accent-dream {
+  --accent: #76cbc7;
+  --accent-soft: #8fdcc7;
+  --accent-gradient: linear-gradient(135deg, #8fdcc7, #50b4af);
+  --accent-wash-strong: rgba(118, 203, 199, 0.65);
+  --accent-wash: rgba(118, 203, 199, 0.16);
+  --accent-wash-soft: rgba(118, 203, 199, 0.1);
+  --accent-line: rgba(118, 203, 199, 0.5);
+  --accent-line-soft: rgba(118, 203, 199, 0.32);
+  --accent-glow: rgba(118, 203, 199, 0.3);
+  --ok: #65b98c;
+  --ok-soft: #9cd2b0;
+  --warn: #c99443;
+  --danger: #e78c91;
+  --knowledge: #5bb7b1;
+  --knowledge-soft: rgba(91, 183, 177, 0.14);
+  --file: #89a9e6;
+  --file-soft: rgba(137, 169, 230, 0.14);
+  --pause: #c99443;
+  --pause-soft: rgba(201, 148, 67, 0.14);
+  --pause-line: rgba(201, 148, 67, 0.32);
+  --stop: #e78c91;
+  --stop-soft: rgba(231, 140, 145, 0.14);
+  --stop-line: rgba(231, 140, 145, 0.32);
+  --resume: #65b98c;
+  --resume-soft: rgba(101, 185, 140, 0.14);
+  --review: #af9feb;
+  --review-soft: rgba(175, 159, 235, 0.14);
+}
+
+.theme-light.saturation-low.accent-dream {
+  --accent: #1c5a56;
+  --accent-soft: #184a46;
+  --accent-gradient: linear-gradient(135deg, #246e69, #164d49);
+  --accent-wash-strong: rgba(28, 90, 86, 0.65);
+  --accent-wash: rgba(28, 90, 86, 0.12);
+  --accent-wash-soft: rgba(28, 90, 86, 0.07);
+  --accent-line: rgba(28, 90, 86, 0.5);
+  --accent-line-soft: rgba(28, 90, 86, 0.32);
+  --accent-glow: rgba(28, 90, 86, 0.24);
+  --ok: #4d7456;
+  --ok-soft: #3e5d45;
+  --warn: #8e6b31;
+  --danger: #a55751;
+  --knowledge: #4b7676;
+  --knowledge-soft: rgba(75, 118, 118, 0.1);
+  --file: #4c6b88;
+  --file-soft: rgba(76, 107, 136, 0.1);
+  --pause: #8e6b31;
+  --pause-soft: rgba(142, 107, 49, 0.1);
+  --pause-line: rgba(142, 107, 49, 0.32);
+  --stop: #a55751;
+  --stop-soft: rgba(165, 87, 81, 0.1);
+  --stop-line: rgba(165, 87, 81, 0.32);
+  --resume: #4d7456;
+  --resume-soft: rgba(77, 116, 86, 0.1);
+  --review: #6f6184;
+  --review-soft: rgba(111, 97, 132, 0.1);
+}
+
 .saturation-low.accent-pine {
   --accent: #88b9a1;
   --accent-soft: #add1bf;
@@ -4035,6 +4482,66 @@ button[disabled] {
   --resume-soft: rgba(67, 126, 80, 0.1);
   --review: #6d588d;
   --review-soft: rgba(109, 88, 141, 0.1);
+}
+
+.saturation-high.accent-dream {
+  --accent: #42fff6;
+  --accent-soft: #6cffd7;
+  --accent-gradient: linear-gradient(135deg, #6cffd7, #05fff2);
+  --accent-wash-strong: rgba(66, 255, 246, 0.65);
+  --accent-wash: rgba(66, 255, 246, 0.16);
+  --accent-wash-soft: rgba(66, 255, 246, 0.1);
+  --accent-line: rgba(66, 255, 246, 0.5);
+  --accent-line-soft: rgba(66, 255, 246, 0.32);
+  --accent-glow: rgba(66, 255, 246, 0.3);
+  --ok: #21fd87;
+  --ok-soft: #72fca4;
+  --warn: #ff9f0d;
+  --danger: #ff747b;
+  --knowledge: #13fff0;
+  --knowledge-soft: rgba(19, 255, 240, 0.14);
+  --file: #70a1ff;
+  --file-soft: rgba(112, 161, 255, 0.14);
+  --pause: #ff9f0d;
+  --pause-soft: rgba(255, 159, 13, 0.14);
+  --pause-line: rgba(255, 159, 13, 0.32);
+  --stop: #ff747b;
+  --stop-soft: rgba(255, 116, 123, 0.14);
+  --stop-line: rgba(255, 116, 123, 0.32);
+  --resume: #21fd87;
+  --resume-soft: rgba(33, 253, 135, 0.14);
+  --review: #a38bff;
+  --review-soft: rgba(163, 139, 255, 0.14);
+}
+
+.theme-light.saturation-high.accent-dream {
+  --accent: #00766d;
+  --accent-soft: #00625a;
+  --accent-gradient: linear-gradient(135deg, #009288, #00635c);
+  --accent-wash-strong: rgba(0, 118, 109, 0.65);
+  --accent-wash: rgba(0, 118, 109, 0.12);
+  --accent-wash-soft: rgba(0, 118, 109, 0.07);
+  --accent-line: rgba(0, 118, 109, 0.5);
+  --accent-line-soft: rgba(0, 118, 109, 0.32);
+  --accent-glow: rgba(0, 118, 109, 0.24);
+  --ok: #2f9245;
+  --ok-soft: #247738;
+  --warn: #bf7700;
+  --danger: #e71c0f;
+  --knowledge: #2a9797;
+  --knowledge-soft: rgba(42, 151, 151, 0.1);
+  --file: #1c6db8;
+  --file-soft: rgba(28, 109, 184, 0.1);
+  --pause: #bf7700;
+  --pause-soft: rgba(191, 119, 0, 0.1);
+  --pause-line: rgba(191, 119, 0, 0.32);
+  --stop: #e71c0f;
+  --stop-soft: rgba(231, 28, 15, 0.1);
+  --stop-line: rgba(231, 28, 15, 0.32);
+  --resume: #2f9245;
+  --resume-soft: rgba(47, 146, 69, 0.1);
+  --review: #69469f;
+  --review-soft: rgba(105, 70, 159, 0.1);
 }
 
 .saturation-high.accent-pine {

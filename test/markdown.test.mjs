@@ -43,6 +43,34 @@ test('标题最多渲染为 h4', () => {
   assert.equal(collectText([nodes[0]]), '一级')
 })
 
+test('mermaid 流程图渲染成分层盒子，不再是源码块', () => {
+  const nodes = renderMarkdown('```mermaid\nflowchart TD\n  A[开始] --> B{通过?}\n```')
+  assert.equal(findNode(nodes, 'pre'), null)
+  const table = findNode(nodes, 'table')
+  assert.ok(table)
+  assert.equal(collectText([table]), '开始')
+  assert.match(collectText(nodes), /通过\?/)
+})
+
+test('```graph TD 的方向写在信息行里也能画', () => {
+  const nodes = renderMarkdown('```graph TD\nA[一] --> B[二]\n```')
+  assert.ok(findNode(nodes, 'table'))
+  assert.equal(findNode(nodes, 'pre'), null)
+})
+
+test('手机端画不了的图种：一句说明 + 源码', () => {
+  const nodes = renderMarkdown('```mermaid\nsequenceDiagram\n  A->>B: hi\n```')
+  assert.ok(findNode(nodes, 'pre'))
+  assert.match(collectText(nodes), /暂不支持在手机端绘制/)
+  assert.match(collectText(nodes), /sequenceDiagram/)
+})
+
+test('普通代码块不会被当成图', () => {
+  const nodes = renderMarkdown('```js\nconst graph = 1\n```')
+  assert.ok(findNode(nodes, 'pre'))
+  assert.equal(findNode(nodes, 'table'), null)
+})
+
 test('代码块保留原始内容和缩进', () => {
   const nodes = renderMarkdown('```js\nconst a = 1\n  console.log(a)\n```')
   const pre = findNode(nodes, 'pre')

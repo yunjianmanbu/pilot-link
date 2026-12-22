@@ -18,13 +18,13 @@ const navEnd = source.indexOf(']', navStart)
 const navBlock = source.slice(navStart, navEnd)
 const navIds = [...navBlock.matchAll(/id: '([^']+)'/g)].map((match) => match[1])
 
-/** 每个分区应有的卡片数：关系近的卡片放进同一区，覆盖设置页全部 15 张卡片。
+/** 每个分区应有的卡片数：关系近的卡片放进同一区，覆盖设置页全部 16 张卡片。
  * 反思、内视、模块自检、探索学习统一在「进化」页的页签里，设置页不再单独建分区。
  * 通知分区是一个容器（内含发信邮箱与「通知哪些事」两张卡），对设置页只算一张。
  */
 const expectedCards = {
   'settings-connection': 3,
-  'settings-update': 2,
+  'settings-update': 3,
   'settings-security': 3,
   'settings-notify': 1,
   'settings-models': 2,
@@ -75,7 +75,7 @@ test('设置目录每一项都能直接切换到对应分区', () => {
 })
 
 test('每个分区的卡片数量符合分组，且覆盖全部卡片', () => {
-  assert.equal(cardMatches.length, 15, '设置页应有 15 张卡片')
+  assert.equal(cardMatches.length, 16, '设置页应有 16 张卡片')
   for (const [id, count] of Object.entries(expectedCards)) {
     const actual = cardMatches.filter((match) => match[1] === id).length
     assert.equal(actual, count, `分区 ${id} 的卡片数量不符`)

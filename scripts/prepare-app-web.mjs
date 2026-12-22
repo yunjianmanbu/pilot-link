@@ -210,6 +210,47 @@ function renderBootGuard(buildId) {
   }
 
   /*
+   * 0. 配对链接归一化，必须在框架启动前跑。
+   *
+   * uni-app 是 hash 路由（manifest.json 里 router.mode=hash），扫码进来的
+   * #p=<载荷> 会被当成一个叫 "p=…" 的页面，匹配不到任何路由，于是
+   * <uni-app> 里一个页面都不挂——用户看到的就是「扫了码，H5 没加载出来」。
+   * 这里改写成配对页的路由形式，后面的 query 照旧能解析出载荷；配对页的
+   * parseHash 同时认 #p= 与 ?p=，老二维码和手动粘贴都还作数。
+   *
+   * 也要接住 #/p=：手机浏览器在「已经打开过 /app/」的标签里再扫一次码时，
+   * 新旧链接只有 hash 不同，文档不会重载，uni 会先把 #p= 规范化成 #/p=，
+   * 这段首屏脚本根本不会再跑——用户看到的就是第二次扫码白屏。
+   */
+  function normalizePairHash(relocate) {
+    try {
+      var rawHash = String(window.location.hash || '')
+      if (rawHash.charAt(0) === '#') rawHash = rawHash.slice(1)
+      /* 同时接住 #p= 与 #/p=：都是「整段 hash 只有载荷」的形态。 */
+      if (rawHash.indexOf('/') === 0) rawHash = rawHash.slice(1)
+      if (rawHash.indexOf('p=') !== 0) return false
+      var payload = rawHash.slice(2)
+      if (!payload) return false
+      var target =
+        window.location.pathname +
+        window.location.search +
+        '#/pages/pair/index?p=' +
+        payload
+      /* 首屏用 replaceState：不动历史，也不惊动还没启动的框架。 */
+      if (relocate) window.location.replace(target)
+      else window.history.replaceState(null, '', target)
+      return true
+    } catch (error) {
+      return false
+    }
+  }
+  normalizePairHash(false)
+  /* 同文档导航只改 hash 时文档不重载，这里补一次，让框架真的切到配对页。 */
+  window.addEventListener('hashchange', function () {
+    normalizePairHash(true)
+  })
+
+  /*
    * 真的恢复不了时，给出能看到原因的一页：绝不能再无声白屏，也不能无限自刷。
    * 标题会随原因区分「加载失败」与「加载较慢」，不让慢网用户以为坏了。
    */

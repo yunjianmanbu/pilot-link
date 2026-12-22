@@ -270,6 +270,7 @@
         v-if="desktopUpdate && desktopUpdate.status === 'error' && desktopUpdate.message"
         class="hint error"
       >{{ desktopUpdate.message }}</text>
+      <text v-if="desktopChannelHint" class="hint">{{ desktopChannelHint }}</text>
       <text
         v-if="desktopUpdate && desktopUpdate.relocatingToUserDir && (desktopCanInstall || desktopUpdate.status === 'installing')"
         class="hint warn"
@@ -284,21 +285,90 @@
           class="btn primary small-btn"
           :disabled="!desktopOnline"
           @click="downloadDesktopUpdateAction"
-        >{{ t('下载更新') }}</button>
+        >{{ desktopDownloadLabel }}</button>
         <button
-          v-if="desktopCanInstall"
+          v-if="desktopCanInstall && desktopBusy === 0 && !desktopIdleQueued"
           class="btn primary small-btn"
           :disabled="!desktopOnline"
           @click="installDesktopUpdateAction"
         >{{ t('安装并重启电脑端') }}</button>
+        <!-- 有任务在跑时不推荐直接装：点了只会中断任务，所以主按钮换成排队。 -->
+        <button
+          v-if="desktopCanInstall && desktopBusy > 0 && !desktopIdleQueued"
+          class="btn primary small-btn"
+          :disabled="!desktopOnline"
+          @click="idleInstallDesktopUpdateAction"
+        >{{ t('空闲时重启') }}</button>
+        <button
+          v-if="desktopIdleQueued"
+          class="btn ghost small-btn"
+          :disabled="!desktopOnline"
+          @click="cancelIdleInstallDesktopUpdateAction"
+        >{{ t('取消空闲重启') }}</button>
       </view>
+      <text v-if="desktopIdleQueued" class="hint">
+        {{ desktopBusy > 0
+          ? t("已排定空闲重启：{v1} 个任务全部结束后，电脑会自动安装并重启。", { v1: String(desktopBusy) })
+          : t('已排定空闲重启：电脑马上会安装并重启。') }}
+      </text>
+      <text v-else-if="desktopCanInstall && desktopBusy > 0" class="hint">
+        {{ t("当前有 {v1} 个任务执行中。现在安装会中断它们；可以点「空闲时重启」，等任务结束后电脑自己装。", { v1: String(desktopBusy) }) }}
+      </text>
       <text class="hint">
         {{
           !desktopOnline
             ? t('连接电脑后才能检查电脑端更新。')
             : desktopUpdateUnsupported
               ? t('电脑端升级到新版后，手机就能检查和安装电脑端更新。')
-              : t('检查和下载由电脑执行；安装后电脑会重启，手机稍后自动重连。任务执行中不能安装。')
+              : desktopIsDevChannel
+                ? t('这台是开发版电脑，不联网：手机会让它从本机更新目录取新构建。安装后电脑重启，手机稍后自动重连。')
+                : t('检查和下载由电脑执行；安装后电脑会重启，手机稍后自动重连。有任务在执行时排到空闲后自动装。')
+        }}
+      </text>
+    </view>
+
+    <!-- 重启电脑端：只退出并重新打开电脑上的 Pilot，不涉及更新安装。
+         有任务在跑就排到它们全部结束之后，随时可以取消。 -->
+    <view v-if="activeSection === 'settings-update'" id="settings-app-restart" class="card desktop-restart-card">
+      <view class="card-head">
+        <text class="card-title">{{ t('重启电脑端') }}</text>
+        <text
+          class="card-head-action"
+          :class="{ disabled: !desktopOnline }"
+          @click="loadAppRestart"
+        >{{ t('刷新') }}</text>
+      </view>
+      <view class="row">
+        <text class="label">{{ t('正在执行的任务') }}</text>
+        <text class="value small">{{ String(appRestartRunningCount) }}</text>
+      </view>
+      <view class="card-actions">
+        <button
+          v-if="!appRestartQueued"
+          class="btn primary small-btn"
+          :disabled="!desktopOnline || appRestartBusy"
+          @click="restartDesktopWhenIdleAction"
+        >{{ appRestartRunningCount > 0 ? t('空闲时重启') : t('立即重启') }}</button>
+        <button
+          v-else
+          class="btn ghost small-btn"
+          :disabled="!desktopOnline || appRestartBusy"
+          @click="cancelDesktopRestartWhenIdleAction"
+        >{{ t('取消空闲重启') }}</button>
+      </view>
+      <text v-if="appRestartQueued" class="hint">
+        {{ appRestartRunningCount > 0
+          ? t("已排定空闲重启：{v1} 个任务全部结束后，电脑会自动重启。", { v1: String(appRestartRunningCount) })
+          : t('已排定空闲重启：电脑马上会重启。') }}
+      </text>
+      <text v-else-if="appRestartRunningCount > 0" class="hint">
+        {{ t("当前有 {v1} 个任务执行中。点「空闲时重启」后会等它们全部结束后再重启。", { v1: String(appRestartRunningCount) }) }}
+      </text>
+      <text class="hint">
+        {{
+          !desktopOnline
+            ? t('连接电脑后才能重启电脑端。')
+            : t('重启只退出并重新打开电脑上的 Pilot，不安装更新；会话和设置都会保留，手机稍后自动重连。')
         }}
       </text>
     </view>
@@ -458,7 +528,7 @@
           </view>
         </view>
       </view>
-      <text class="hint">{{ t('按钮方案只调整主按钮、次按钮和危险按钮，不改变知识、文件、暂停等状态色。') }}</text>
+      <text class="hint">{{ t('按钮方案只调整主按钮、次按钮和危险按钮，不改变会话记录、文件、暂停等状态色。') }}</text>
     </view>
 
     <view v-if="activeSection === 'settings-appearance'" class="card">
@@ -548,6 +618,7 @@
       <view class="card-actions">
         <button class="btn primary small-btn" @click="reconnect">{{ t('立即重新连接') }}</button>
         <button class="btn danger small-btn" @click="unpair">{{ t('解除当前电脑') }}</button>
+        <button class="btn ghost small-btn" @click="openRemotePilots">{{ t('远程 Pilot 管理') }}</button>
       </view>
       <text class="hint">
         {{ t('只解除当前这台电脑；如果还有其它已配对电脑，会自动切换过去。') }}
@@ -574,6 +645,7 @@
         <button class="btn ghost small-btn" @click="openTools">{{ t('查看工具清单') }}</button>
         <button class="btn ghost small-btn" @click="openQuick">{{ t('编辑快捷指令') }}</button>
         <button v-if="evolutionHost" class="btn ghost small-btn" @click="openEvolution">{{ t('进化') }}</button>
+        <button class="btn ghost small-btn" @click="openSuperPilot">{{ t('超级 Pilot') }}</button>
       </view>
       <text class="hint">
         {{ t('只读展示；沙箱、权限和工具启停仍在电脑端设置。') }}
@@ -889,7 +961,7 @@ import {
 import { DISK_LOW_BYTES, formatBytes, fullTime, hostOf } from '../../lib/format.js'
 import { copyText } from '../../lib/clipboard.js'
 import { modelOptionLabel } from '../../lib/model-label.js'
-import { formatShareText, shareText } from '../../lib/share.js'
+import { formatShareText, shareImage, shareText, SHARE_POSTER } from '../../lib/share.js'
 import {
   cancelUpdateDownload,
   checkAndPromptUpdate,
@@ -906,11 +978,15 @@ import {
 } from '../../lib/update.js'
 import {
   applySystemBars,
+  cancelDesktopIdleInstall,
+  cancelDesktopRestartWhenIdle,
   checkDesktopUpdate,
   downloadDesktopUpdate,
   evolutionHostAvailable,
   init,
   installDesktopUpdate,
+  installDesktopUpdateWhenIdle,
+  loadAppRestartState,
   loadQuickCommands,
   loadSandboxStatus,
   loadSystemInfo,
@@ -919,6 +995,7 @@ import {
   removeDevice,
   request,
   resetCustomTheme,
+  restartDesktopWhenIdle,
   saveQuickCommands,
   setAccent,
   setButtonScheme,
@@ -1003,6 +1080,11 @@ export default {
       ],
       accentOptions: [
         {
+          value: 'dream',
+          label: t("深灰蓝"),
+          swatch: 'linear-gradient(135deg, #191c22 0 50%, #5fe2dc 50% 100%)'
+        },
+        {
           value: 'graphite',
           label: t("黑白"),
           swatch: 'linear-gradient(135deg, #000000 0 50%, #ffffff 50% 100%)'
@@ -1053,7 +1135,7 @@ export default {
           ok: t('成功'),
           warn: t('警告'),
           danger: t('危险'),
-          knowledge: t('知识'),
+          knowledge: t('会话记录'),
           file: t('文件'),
           review: t('审阅')
         }
@@ -1322,6 +1404,30 @@ export default {
     desktopCanInstall() {
       return this.desktopUpdate?.status === 'ready'
     },
+    /** 电脑上正在执行的任务数；旧电脑端不上报时按 0 处理，保持原行为。 */
+    desktopBusy() {
+      const runs = this.desktopUpdate?.activeRuns
+      return typeof runs === 'number' && runs > 0 ? runs : 0
+    },
+    /** 已把安装排到「任务全部结束之后」。 */
+    desktopIdleQueued() {
+      return this.desktopCanInstall && this.desktopUpdate?.installWhenIdle === true
+    },
+    /** 电脑端空闲重启状态（app.* 域）；还没读过时为 null。 */
+    appRestartState() {
+      return store.appRestart
+    },
+    appRestartRunningCount() {
+      const runs = this.appRestartState?.activeRuns
+      if (typeof runs === 'number') return Math.max(0, runs)
+      return this.desktopBusy
+    },
+    appRestartQueued() {
+      return this.appRestartState?.restartWhenIdle === true
+    },
+    appRestartBusy() {
+      return store.appRestartBusy === true
+    },
     desktopProgressVisible() {
       const status = this.desktopUpdate?.status
       return status === 'downloading' || status === 'ready'
@@ -1337,13 +1443,17 @@ export default {
       if (!state) return t("尚未检查")
       switch (state.status) {
         case 'checking':
-          return t("正在检查…")
+          return state.channel === 'dev' ? t("正在检查本机更新目录…") : t("正在检查…")
         case 'up-to-date':
           return t("已是最新版本")
         case 'available':
           return t("发现新版本")
         case 'downloading':
-          return state.progress ? `${t("下载中")} ${state.progress}%` : t("下载中…")
+          return state.channel === 'dev'
+            ? t("正在从本机取新构建…")
+            : state.progress
+              ? `${t("下载中")} ${state.progress}%`
+              : t("下载中…")
         case 'ready':
           return t("已下载，可以安装")
         case 'installing':
@@ -1366,12 +1476,40 @@ export default {
       return t('电脑会退出并重启完成更新，正在执行的任务会中断。确定现在安装？')
     },
     desktopStatusClass() {
-      const status = this.desktopUpdate?.status
       if (!this.desktopOnline) return 'err'
       if (this.desktopUpdateUnsupported) return 'warn'
+      const status = this.desktopUpdate?.status
       if (status === 'error') return 'err'
       if (status === 'available' || status === 'ready') return 'warn'
       return ''
+    },
+    /** 连着的电脑是开发版：它不联网，只能从本机更新目录取构建。 */
+    /**
+     * 取包按钮的文案。产品版是「下载更新」（走 HTTPS）；开发版电脑不联网，
+     * 说「下载」会让人以为要走网络，所以改叫「取用电脑本机构建」。
+     * 两条都写成「字母量参数」的调用形式（见下方实现），而不是把三目表达式塞进
+     * i18n 函数里：校验脚本只认字母量为 key 的写法，塞进去会报「字典里有多余条目」。
+     */
+    desktopDownloadLabel() {
+      return this.desktopIsDevChannel ? t('取用电脑本机构建') : t('下载更新')
+    },
+    desktopIsDevChannel() {
+      return this.desktopUpdate?.channel === 'dev'
+    },
+    /**
+     * 开发版电脑用来解释「为什么现在没有更新」的那句话。
+     *
+     * 产品版的 message 只在出错时值得看；开发版恰恰相反——最常见的是「目录里还没有
+     * 安装包」「清单写坏了」，状态却是 idle/error，只显示「尚未检查」会把用户晾在原地，
+     * 不知道要先去出包。进行中的状态有专门文案，这里不再重复。
+     */
+    desktopChannelHint() {
+      const state = this.desktopUpdate
+      if (!state || state.channel !== 'dev' || !state.message) return ''
+      const status = state.status
+      if (status === 'checking' || status === 'downloading' || status === 'installing') return ''
+      if (status === 'error') return ''
+      return state.message
     },
     updateVisible() {
       const status = this.updateState.status
@@ -1597,6 +1735,8 @@ export default {
     void this.loadSecurity()
     // 磁盘剩余空间会随任务变化，每次回到设置页刷新一次运行环境。
     void this.loadEnvInfo()
+    // 电脑端空闲重启的排定状态也可能在别处改过（电脑端或另一台手机），回到本页对齐。
+    void this.loadAppRestart()
   },
   onUnload() {
     if (typeof this.updateUnsubscribe === 'function') this.updateUnsubscribe()
@@ -1693,6 +1833,48 @@ export default {
     },
     openConnectPhone() {
       uni.navigateTo({ url: '/pages/connect-phone/index' })
+    },
+    openRemotePilots() {
+      uni.navigateTo({ url: '/pages/remote-pilots/index' })
+    },
+    openSuperPilot() {
+      uni.navigateTo({ url: '/pages/super-pilot/index' })
+    },
+    async loadAppRestart() {
+      if (!this.desktopOnline) return
+      await loadAppRestartState()
+    },
+    async restartDesktopWhenIdleAction() {
+      if (!this.desktopOnline || this.appRestartBusy) return
+      try {
+        const result = await restartDesktopWhenIdle()
+        if (result?.ok === false) {
+          uni.showToast({ title: t('电脑端没有接受重启请求'), icon: 'none' })
+          return
+        }
+        const busy =
+          typeof result?.state?.activeRuns === 'number'
+            ? result.state.activeRuns
+            : this.appRestartRunningCount
+        uni.showToast({
+          title: busy > 0
+            ? t("已排定空闲重启：{v1} 个任务全部结束后，电脑会自动重启。", { v1: String(busy) })
+            : t('电脑正在重启，手机稍后自动重连'),
+          icon: 'none',
+          duration: 4000
+        })
+      } catch (error) {
+        uni.showToast({ title: this.desktopErrorText(error), icon: 'none' })
+      }
+    },
+    async cancelDesktopRestartWhenIdleAction() {
+      if (!this.desktopOnline || this.appRestartBusy) return
+      try {
+        await cancelDesktopRestartWhenIdle()
+        uni.showToast({ title: t('已取消空闲重启'), icon: 'none' })
+      } catch (error) {
+        uni.showToast({ title: this.desktopErrorText(error), icon: 'none' })
+      }
     },
     openQuick() {
       this.quickOpen = true
@@ -2001,10 +2183,52 @@ export default {
       if (!this.desktopOnline || !this.desktopCanInstall) return
       this.desktopInstallVisible = true
     },
+    /**
+     * 空闲重启：不弹确认框。它不会中断任何任务（有任务只会排队），
+     * 也不等于立刻退出，所以不需要在手机上再问一遍。
+     */
+    async idleInstallDesktopUpdateAction() {
+      if (!this.desktopOnline || !this.desktopCanInstall) return
+      try {
+        const state = await installDesktopUpdateWhenIdle()
+        const busy = typeof state?.activeRuns === 'number' ? state.activeRuns : this.desktopBusy
+        uni.showToast({
+          title: busy > 0
+            ? t("已排定空闲重启：{v1} 个任务结束后电脑自动安装", { v1: String(busy) })
+            : t('正在安装更新，电脑会重启'),
+          icon: 'none',
+          duration: 4000
+        })
+      } catch (error) {
+        uni.showToast({ title: this.desktopErrorText(error), icon: 'none', duration: 3000 })
+      }
+    },
+    async cancelIdleInstallDesktopUpdateAction() {
+      if (!this.desktopOnline) return
+      try {
+        await cancelDesktopIdleInstall()
+        uni.showToast({ title: t('已取消空闲重启'), icon: 'none' })
+      } catch (error) {
+        uni.showToast({ title: this.desktopErrorText(error), icon: 'none', duration: 3000 })
+      }
+    },
     async confirmInstallDesktopUpdate() {
       this.desktopInstallVisible = false
       try {
-        await installDesktopUpdate()
+        const result = await installDesktopUpdate()
+        // 点确认那一刻任务刚好开始了：电脑不会中断它，只是排到空闲后装。
+        // 不能报成「正在安装」，否则用户会以为电脑已经在重启。
+        if (result && result.ok === false) {
+          const busy = typeof result.state?.activeRuns === 'number' ? result.state.activeRuns : 0
+          uni.showToast({
+            title: busy > 0
+              ? t("已排定空闲重启：{v1} 个任务结束后电脑自动安装", { v1: String(busy) })
+              : t('已排定空闲重启：电脑马上会安装并重启。'),
+            icon: 'none',
+            duration: 4000
+          })
+          return
+        }
         uni.showToast({
           title: this.desktopUpdate?.relocatingToUserDir
             ? t("正在迁移到当前用户目录；电脑端会自动重启")
@@ -2060,8 +2284,18 @@ export default {
     openDownloadPage() {
       openUpdateDownloadPage()
     },
-    // 分享应用本身：一段介绍 + 官网/下载页链接，对方点开就能装。
+    // 分享应用本身：先发海报图（带二维码，对方扫码就能下），图发不出去再退回一段文本+链接。
     async shareApp() {
+      const poster = await shareImage(SHARE_POSTER.tall)
+      if (poster.ok) {
+        uni.showToast({ title: t('已打开分享'), icon: 'none' })
+        return
+      }
+      if (poster.saved) {
+        uni.showToast({ title: t('海报已存到相册，打开微信发送给朋友'), icon: 'none' })
+        return
+      }
+      if (poster.reason === 'cancelled') return
       const result = await shareText(
         formatShareText({
           heading: t('Pilot：本地优先的编程智能体'),

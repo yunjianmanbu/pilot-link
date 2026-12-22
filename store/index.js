@@ -22,12 +22,17 @@ import {
 } from '../lib/session-resources.js'
 import { mergeSessionsSnapshot } from '../lib/live-state.js'
 import { createKeyPair, exportKey } from '../lib/pair-crypto.js'
-import { joinPairing } from '../lib/pairing.js'
+import { codePairingPayload, joinPairing } from '../lib/pairing.js'
 import { normalizePlan } from '../lib/plan.js'
+import { normalizeBatchPlan } from '../lib/batches.js'
+import { resolveDefaultWorkspace, workspacePathKey } from '../lib/default-workspace.js'
 import { decideTailSync } from '../lib/tail-sync.js'
 import { earlierContinue } from '../lib/history-page.js'
+import { doneUnreadIds } from '../lib/finished-sessions.js'
 import { classifyListAllFailure } from '../lib/scheduled-overview.js'
 import { isEvolutionNoticeTopic } from '../lib/evolution-topics.js'
+import { isDesktopOnlyNotice } from '../lib/notice-filter.js'
+import { isEvolutionMethod } from '../lib/evolution-methods.js'
 import { keepLinkAlive, releaseLinkKeepAlive } from '../lib/background-link.js'
 import {
   BG_HIDE_KEY,
@@ -95,13 +100,18 @@ import {
   saveUnreadSessions,
   setActivePairing
 } from '../lib/storage.js'
+import {
+  normalizeRemoteHost,
+  normalizeRemoteHostList,
+  normalizeReversePeerList
+} from '../lib/remote-pilots.js'
 
 // 会话页首屏只取最近这么多条消息；更早的记录按需加载。
 // App 端的逻辑层和视图层是分开的，一次塞给视图太多消息会明显卡顿。
 const HISTORY_PAGE_SIZE = 25
 // 流式回复的增量按时间片合并后再更新界面，避免每个 token 都跨层刷新一次。
 const STREAM_FLUSH_MS = 80
-// 资源面板（链接/工具/记忆/知识库）的请求超时：这些数据都在电脑端内存里，
+// 资源面板（链接/工具/记忆/会话记录）的请求超时：这些数据都在电脑端内存里，
 // 正常是一瞬间返回。用默认的 20s / 60s 会在「中继连着但电脑端没响应」时
 // 把页面钉在 loading 上一分多钟，用户看到的就是「点了没反应、一直空」。
 const RESOURCE_TIMEOUT = 8_000
@@ -170,6 +180,16 @@ export const store = reactive({
   selfHealSupported: null,
   // 正在确认/忽略的那条记录 id，用于禁用按钮。
   selfHealAction: '',
+  // 电脑端「无任务时重启」（与更新安装解耦）：null 表示还没读过。
+  appRestart: null,
+  appRestartBusy: false,
+  // 超级 Pilot：电脑主引擎故障时的应急修复通道。
+  superStatus: null,
+  superMessages: [],
+  superLoading: false,
+  superBusy: '',
+  superError: '',
+  superSupported: null,
   themeMode: 'system',
   theme: 'dark',
   // 自定义配色：只存用户在设置页改过的色项，缺省项由 lib/theme-custom.js 补默认值。
@@ -179,9 +199,9 @@ export const store = reactive({
   // 对比度 / 饱和度：standard（默认）/ low / high，页面根节点切换对应 class。
   contrast: 'standard',
   saturation: 'standard',
-  // 主题色：graphite（默认纯黑白）/ pine / indigo / clay / ocean /
-  // moss / plum / rose / sand / orange / claude。
-  accent: 'graphite',
+  // 主题色：dream（默认，与 Dream 桌面客户端同色）/ graphite（纯黑白）/
+  // pine / indigo / clay / ocean / moss / plum / rose / sand / orange / celadon / claude。
+  accent: 'dream',
   // 按钮配色：accent（跟随主题）/ mono（黑白）/ soft（柔和）/ outline（分层填充）。
   buttonScheme: 'accent',
   connectionState: 'idle',
@@ -200,6 +220,13 @@ export const store = reactive({
 
   sessions: [],
   roots: [],
+  // 工作区「归一化路径 → 电脑端显示名」。电脑侧栏显示的是这个名字（应用工作区是
+  // 应用中文名，如「储值台账」），手机端分组标题、新建提示、聊天页副标题都取它，
+  // 不能退回到目录末段的名字，否则同一个工作区两端叫法不一致。
+  workspaceNames: {},
+  // 电脑端设置的默认工作区：手机端「新建任务」的落点，连上时由 workspaces.list 回传。
+  // 空串 = 旧版电脑端没返回，页面按原逻辑弹目录选择器。
+  defaultWorkspacePath: '',
   // 电脑端授权的目录：手机可以在这些目录下新建工作区。
   workspaceRoots: [],
   defaultMode: 'auto',
@@ -235,7 +262,7 @@ export const store = reactive({
   messages: [],
   messageIds: {},
   historyBefore: null,
-  // 知识库命中后定位到的消息；页面据此高亮并滚动到对应位置。
+  // 会话记录命中后定位到的消息；页面据此高亮并滚动到对应位置。
   focusMessageId: '',
   // 当前窗口是从旧消息加载的，后面还有更新的消息，用「回到最新」补齐。
   historyNewer: false,
@@ -251,7 +278,16 @@ export const store = reactive({
   sending: false,
   stopBusy: false,
   pauseBusy: false,
-  loadingSessions: false
+  loadingSessions: false,
+  // 远程 Pilot 管理（控制端视角）：null 表示还没读过；
+  // remoteSupported=false 表示电脑端版本较旧，不认识 remote.* 操作。
+  remoteHosts: null,
+  remotePeers: null,
+  remoteLoading: false,
+  remoteError: '',
+  remoteSupported: null,
+  remoteBusyId: '',
+  remotePairBusy: ''
 })
 
 let client = null
@@ -519,9 +555,11 @@ export function setSaturation(saturation) {
   applyCustomThemeStyle()
 }
 
-/** 主题配色：graphite（默认黑白）、十款低饱和预设，以及 custom（用户逐项改色）。 */
+/** 主题配色：dream（默认，与 Dream 桌面客户端同色）、graphite（黑白）、十款低饱和预设，以及 custom（用户逐项改色）。 */
 export function setAccent(accent) {
   store.accent =
+    accent === 'dream' ||
+    accent === 'graphite' ||
     accent === 'custom' ||
     accent === 'pine' ||
     accent === 'indigo' ||
@@ -686,6 +724,16 @@ function settleRunningWatch(rows, requestedAt = 0) {
 function withoutRunState(session) {
   if (!session || typeof session !== 'object') return session
   const { running, runId, runInstruction, runStartedAt, ...rest } = session
+  // 缓存里的「运行中」批次同样不可信：App 冷启动时电脑可能已经把这批跑完了，
+  // 留着会让面板一直停在「运行中」。连上电脑后由 batches.changed 重新给真值。
+  if (rest.batches && Array.isArray(rest.batches.items)) {
+    rest.batches = {
+      ...rest.batches,
+      items: rest.batches.items.map((item) =>
+        item && item.status === 'running' ? { ...item, status: 'pending' } : item
+      )
+    }
+  }
   return rest
 }
 
@@ -751,6 +799,9 @@ export function normalizeDesktopUpdate(state) {
       : 0
   return {
     status,
+    // dev 通道的电脑不联网：检查、取包与校验全在本机完成。手机上需要据它改名
+    // 文案，否则会出现「下载更新」这种描述不存在的动作。
+    channel: state.channel === 'dev' ? 'dev' : 'production',
     currentVersion: String(state.currentVersion || ''),
     release,
     progress,
@@ -762,7 +813,14 @@ export function normalizeDesktopUpdate(state) {
     // 电脑装在 Program Files 这类目录时，安装会触发 Windows UAC。
     elevationRequired: state.elevationRequired === true,
     // 新电脑端会改成装到当前用户目录，从而绕过 UAC；旧电脑端不会带这个字段。
-    relocatingToUserDir: state.relocatingToUserDir === true
+    relocatingToUserDir: state.relocatingToUserDir === true,
+    // 「空闲重启」已排定：电脑不会立刻退出，等任务全部结束后自己装。
+    installWhenIdle: state.installWhenIdle === true,
+    // 正在执行的任务数。旧电脑端不上报，用 null 表示「不知道」，界面按 0 处理，
+    // 否则会把「旧版电脑」误显示成「有任务在跑」。
+    activeRuns: Number.isFinite(Number(state.activeRuns))
+      ? Math.max(0, Math.floor(Number(state.activeRuns)))
+      : null
   }
 }
 
@@ -778,16 +836,45 @@ function applySessionPlan(sessionId, plan) {
   store.currentSession.plan = next
 }
 
+/** 电脑端推来的分批计划：面板靠它显示「第几批/共几批」，手机不推进。 */
+function applySessionBatches(sessionId, batches) {
+  const key = String(sessionId || '')
+  if (!key) return
+  const next = normalizeBatchPlan(batches)
+  const listed = store.sessions.find((item) => item.id === key)
+  if (listed) listed.batches = next
+  if (store.currentSessionId !== key) return
+  if (!store.currentSession) store.currentSession = { id: key, title: t("会话") }
+  store.currentSession.batches = next
+}
+
+/** 同一个会话可能因任务目录被列两次：按 id 只留第一条（列表按更新时间倒序）。 */
+function dedupeSessions(list) {
+  const seen = new Set()
+  const out = []
+  for (const session of list) {
+    const id = session?.id
+    if (typeof id !== 'string' || !id || seen.has(id)) continue
+    seen.add(id)
+    out.push(session)
+  }
+  return out
+}
+
 /** Pilot 的 SessionSummary -> 手机界面使用的会话字段。 */
 function normalizeSession(session) {
   if (!session || typeof session !== 'object' || typeof session.id !== 'string') return session
   const workspacePath = String(session.workspacePath || session.cwd || '')
   const workspaceName = String(session.workspaceName || session.project || '')
+  // 任务目录（TASK-*）会话所属的主工作区：列表分组按它归并，任务真实目录仍留在
+  // `workspacePath`（打开文件、回退点都用真实目录）。旧版电脑端没有这个字段时为空串。
+  const parentWorkspacePath = String(session.parentWorkspacePath || '')
   const todoCount = Number(session.todoCount ?? session.todoPendingCount) || 0
   return {
     ...session,
     cwd: workspacePath,
     workspacePath,
+    parentWorkspacePath,
     project: workspaceName,
     workspaceName,
     createdAt: toMillis(session.createdAt),
@@ -810,7 +897,9 @@ function normalizeSession(session) {
     // 旧版电脑端没有任务级模型字段；空串表示跟随项目/全局。
     sessionModelId:
       typeof session.sessionModelId === 'string' ? session.sessionModelId : '',
-    plan: normalizePlan(session.plan)
+    plan: normalizePlan(session.plan),
+    // 分批计划只随完整会话（sessions.get）下发，列表摘要里没有；不存在时为 null。
+    batches: normalizeBatchPlan(session.batches)
   }
 }
 
@@ -962,7 +1051,7 @@ function cacheSessions() {
   const now = Date.now()
   if (now - lastSessionsCacheSaveAt < SESSIONS_CACHE_SAVE_MS) return
   lastSessionsCacheSaveAt = now
-  saveSessionsCache(store.pairing.deviceId, store.sessions, store.roots)
+  saveSessionsCache(store.pairing.deviceId, store.sessions, store.roots, store.workspaceNames)
 }
 
 /**
@@ -1016,11 +1105,17 @@ function reconcileSessionRuns(rows, requestedAt = 0) {
 function applySessions(list, options = {}) {
   if (!Array.isArray(list)) return
   const requestedAt = Number(options.requestedAt) || 0
-  const normalized = list.map(normalizeSession)
+  const normalized = dedupeSessions(list.map(normalizeSession))
   // 请求响应可能比事件晚到：本地在请求发出后又更新过待办、运行或计划时以本地为准。
   const localPlans = {}
+  const localBatches = {}
   for (const session of store.sessions) {
-    if (session?.id) localPlans[session.id] = session.plan
+    if (!session?.id) continue
+    localPlans[session.id] = session.plan
+    // 列表摘要不带分批计划，刷新后要从本地补回，否则面板会在下一次列表刷新时消失。
+    if (session.batches && Array.isArray(session.batches.items)) {
+      localBatches[session.id] = session.batches
+    }
   }
   const rows = requestedAt
     ? mergeSessionsSnapshot(normalized, {
@@ -1035,7 +1130,12 @@ function applySessions(list, options = {}) {
     : normalized
   adoptRunsFromSessions(rows, requestedAt)
   reconcileSessionRuns(rows, requestedAt)
+  for (const row of rows) {
+    if (!row.batches && localBatches[row.id]) row.batches = localBatches[row.id]
+  }
   store.sessions = rows
+  // 先补名字映射再缓存：cacheSessions 会把映射一起写盘，断网冷启动才不至于退回英文。
+  rememberWorkspaceNames(rows)
   settleRunningWatch(rows, requestedAt)
   const found = rows.find((item) => item.id === store.currentSessionId)
   if (found) store.currentSession = found
@@ -1079,6 +1179,9 @@ function applySessionUpdate(raw) {
   const hasPlan = Boolean(
     raw && typeof raw === 'object' && Object.prototype.hasOwnProperty.call(raw, 'plan')
   )
+  const hasBatches = Boolean(
+    raw && typeof raw === 'object' && Object.prototype.hasOwnProperty.call(raw, 'batches')
+  )
   const index = store.sessions.findIndex((item) => item.id === session.id)
   if (hasPlan) {
     planFactsAt[session.id] = Date.now()
@@ -1091,6 +1194,16 @@ function applySessionUpdate(raw) {
           ? store.currentSession?.plan
           : undefined
     if (previousPlan !== undefined) session.plan = previousPlan
+  }
+  if (!hasBatches) {
+    // 会话列表摘要不带分批计划：刷新列表不能把手机已经看到的批次擦掉。
+    const previousBatches =
+      index >= 0
+        ? store.sessions[index]?.batches
+        : store.currentSessionId === session.id
+          ? store.currentSession?.batches
+          : undefined
+    if (previousBatches !== undefined) session.batches = previousBatches
   }
   if (index >= 0) store.sessions[index] = session
   else store.sessions.unshift(session)
@@ -1244,6 +1357,10 @@ function onStepStarted(event) {
   if (!run) return
   const step = Number(event.step)
   if (Number.isFinite(step) && step > 0) run.step = Math.floor(step)
+  // 本轮允许的上限（动态预算会边跑边涨）。只在大于已跑步数时记：
+  // 没有预算的运行不会带这个字段，旧事件也不会，不能用 0 覆盖已有值。
+  const limit = Number(event.limit)
+  if (Number.isFinite(limit) && limit >= step) run.stepLimit = Math.floor(limit)
 }
 
 function onRunDelta(event, reasoning = false) {
@@ -1443,6 +1560,11 @@ export function onEvent(event) {
         void refreshSessions(true)
       }
       break
+    // 分批计划：第几批开始/结束、失败、跳过都走这一条。面板只读，
+    // 推进下一批是电脑端 BatchController 的事，这里不做任何请求。
+    case 'batches.changed':
+      if (event.sessionId) applySessionBatches(event.sessionId, event.batches)
+      break
     case 'queue.changed':
       if (event.sessionId) applyQueue(event.sessionId, event.queue)
       break
@@ -1459,8 +1581,16 @@ export function onEvent(event) {
       if (state) store.desktopUpdate = state
       break
     }
+    case 'remote.changed':
+      // 远程主机连上/断开或资源上报变了：打开过管理页才跟着重读，
+      // 没打开过的手机不被多拉一次列表。
+      if (Array.isArray(store.remoteHosts)) void loadRemotePilots().catch(() => {})
+      break
     case 'notice':
       if (event.message) {
+        // 电脑端标了 desktopOnly 的运行内部提示（如步数预算自动延展）不上手机；
+        // 旧版电脑端可能仍会发过来，这里再挡一道（含按文案兜底），不弹吐司。
+        if (isDesktopOnlyNotice(event)) break
         // 产品版电脑没有进化入口：进化类主题即使漏过电脑端也不入通知。
         if (!evolutionHostAvailable() && isEvolutionNoticeTopic(event.topic)) break
         toast(String(event.message), event.level === 'error' ? 'none' : 'none', 3000)
@@ -1482,7 +1612,8 @@ export function onEvent(event) {
       }
       // 反思也会由电脑端定时或运行失败触发，跑完推一条 settings.changed；
       // 只有打开过反思面板才顺手刷新，避免每台手机都跟着拉一次报告。
-      if (store.reflect) void loadReflect()
+      // 产品版电脑没有反思能力，连这一拉也省掉（面板本身不会挂载）。
+      if (store.reflect && evolutionHostAvailable()) void loadReflect()
       break
     case 'workspace.changed':
       // 手机端新建个人源码工作区后，会话页要能马上看到它。
@@ -1499,6 +1630,12 @@ export function onEvent(event) {
 
 export function request(method, params, timeout) {
   if (!client) return Promise.reject(new Error(t("尚未连接电脑")))
+  // 产品版电脑不挂载自进化处理器：所有进化类请求在这里统一早退。面板虽然已经按
+  // `capabilities.evolution` 隐藏，但深链打开的进化页、旧页面栈和后台轮询仍可能
+  // 摸到这些动作函数，打到电脑端只会换回「不支持该操作」，读起来像手机端坏了。
+  if (isEvolutionMethod(method) && !evolutionHostAvailable()) {
+    return Promise.reject(new Error(t("这台电脑是产品版，没有自进化功能")))
+  }
   return client.request(method, params, timeout)
 }
 
@@ -1547,8 +1684,35 @@ export async function downloadDesktopUpdate() {
   return state
 }
 
+/**
+ * 立即安装。返回 `{ ok, state }`：有任务在跑时新版电脑端不再报错，
+ * 而是回 `ok:false` + 已排定的状态（`installWhenIdle`），所以调用方
+ * 必须看返回值，否则会提示成「正在安装」。
+ */
 export async function installDesktopUpdate() {
-  await request('update.install', {}, 30_000)
+  const data = await request('update.install', {}, 30_000)
+  const state = normalizeDesktopUpdate(data?.state)
+  if (state) store.desktopUpdate = state
+  return { ok: data?.ok !== false, state }
+}
+
+/**
+ * 空闲重启：现在空闲就立即安装，有任务在跑就排到它们全部结束之后。
+ * 返回电脑确认后的状态（带 `installWhenIdle`），只有旧版电脑才会抛错。
+ */
+export async function installDesktopUpdateWhenIdle() {
+  const data = await request('update.installIdle', {}, 30_000)
+  const state = normalizeDesktopUpdate(data?.state)
+  if (state) store.desktopUpdate = state
+  return state
+}
+
+/** 取消已排定的空闲重启；安装包留在「已下载」，随时可以手动安装。 */
+export async function cancelDesktopIdleInstall() {
+  const data = await request('update.cancelIdle', {}, 30_000)
+  const state = normalizeDesktopUpdate(data?.state)
+  if (state) store.desktopUpdate = state
+  return state
 }
 
 /* ------------------------------------------------------------------ */
@@ -1812,6 +1976,178 @@ export async function clearSelfHeal() {
 }
 
 /* ------------------------------------------------------------------ */
+/* 电脑端空闲重启（与更新安装解耦）                                    */
+/* ------------------------------------------------------------------ */
+
+/** 电脑端 `app.*` 状态 -> 手机端使用的字段；旧电脑端不带字段时给保守默认值。 */
+export function normalizeAppRestartState(state) {
+  if (!state || typeof state !== 'object') return null
+  const runs = Number(state.activeRuns)
+  return {
+    activeRuns: Number.isFinite(runs) ? Math.max(0, Math.floor(runs)) : null,
+    restartWhenIdle: state.restartWhenIdle === true,
+    message: String(state.message || ''),
+    at: state.at || null
+  }
+}
+
+/** 电脑端不认识 app.* 时（旧版本）返回 true。 */
+function unsupportedAppRestart(error) {
+  const message = error instanceof Error ? error.message : String(error || '')
+  return message.includes('不支持该操作') || message.includes('不支持从手机重启')
+}
+
+/** 读一次电脑端的重启状态；旧版本或未连接时返回 null，不打扰界面。 */
+export async function loadAppRestartState() {
+  if (!client?.isConnected()) return null
+  try {
+    const data = await request('app.state', {}, 20_000)
+    const state = normalizeAppRestartState(data?.state)
+    if (state) store.appRestart = state
+    return state
+  } catch (error) {
+    if (unsupportedAppRestart(error)) store.appRestart = null
+    return null
+  }
+}
+
+/** 排定重启：现在没任务就立即重启，有任务就等全部结束后电脑自己重启。 */
+export async function restartDesktopWhenIdle() {
+  store.appRestartBusy = true
+  try {
+    const data = await request('app.restartWhenIdle', {}, 30_000)
+    const state = normalizeAppRestartState(data?.state)
+    if (state) store.appRestart = state
+    return { ok: data?.ok !== false, state }
+  } finally {
+    store.appRestartBusy = false
+  }
+}
+
+/** 取消已排定的空闲重启。 */
+export async function cancelDesktopRestartWhenIdle() {
+  store.appRestartBusy = true
+  try {
+    const data = await request('app.cancelRestartWhenIdle', {}, 30_000)
+    const state = normalizeAppRestartState(data?.state)
+    if (state) store.appRestart = state
+    return state
+  } finally {
+    store.appRestartBusy = false
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 超级 Pilot（电脑故障时的应急修复）                                  */
+/* ------------------------------------------------------------------ */
+
+const SUPER_TIMEOUT = 30_000
+
+/** 电脑端不认识 super.* 时（旧版本）返回 true。 */
+function unsupportedSuperPilot(error) {
+  const message = error instanceof Error ? error.message : String(error || '')
+  return message.includes('不支持该操作') || message.includes('不支持从手机使用超级 Pilot')
+}
+
+function offlineSuperPilot() {
+  store.superStatus = null
+  store.superMessages = []
+  store.superSupported = null
+  store.superError = ''
+  return null
+}
+
+async function loadSuperMessages() {
+  try {
+    const data = await request('super.messages', {}, SUPER_TIMEOUT)
+    store.superMessages = Array.isArray(data?.messages) ? data.messages : []
+  } catch {
+    // 历史消息读不到不影响状态显示。
+  }
+}
+
+/** 读超级 Pilot 的状态与最近消息；旧电脑端把 superSupported 置 false。 */
+export async function loadSuperPilot() {
+  if (!client?.isConnected()) return offlineSuperPilot()
+  store.superLoading = true
+  try {
+    const data = await request('super.status', {}, SUPER_TIMEOUT)
+    const status = data?.status
+    if (!status || typeof status !== 'object') {
+      store.superError = t('电脑端返回的数据不完整。')
+      return null
+    }
+    store.superStatus = status
+    store.superSupported = true
+    store.superError = ''
+    await loadSuperMessages()
+    return status
+  } catch (error) {
+    if (unsupportedSuperPilot(error)) {
+      store.superSupported = false
+      store.superError = ''
+    } else {
+      store.superError = error instanceof Error ? error.message : String(error || t('读取失败'))
+    }
+    return null
+  } finally {
+    store.superLoading = false
+  }
+}
+
+/** 给超级 Pilot 发一条指令。 */
+export async function sendSuperPilot(prompt) {
+  const text = String(prompt || '').trim()
+  if (!text) throw new Error(t('指令为空'))
+  store.superBusy = 'send'
+  try {
+    const result = await request('super.send', { prompt: text }, 60_000)
+    if (result && result.ok === false) {
+      throw new Error(result.error || t('发送失败'))
+    }
+    await loadSuperPilot()
+    return result
+  } finally {
+    store.superBusy = ''
+  }
+}
+
+/** 取消超级 Pilot 正在跑的这一轮。 */
+export async function cancelSuperPilot() {
+  store.superBusy = 'cancel'
+  try {
+    await request('super.cancel', {}, SUPER_TIMEOUT)
+    await loadSuperPilot()
+  } finally {
+    store.superBusy = ''
+  }
+}
+
+/** 新开一个应急会话：上一轮卡死时用。 */
+export async function resetSuperPilot() {
+  store.superBusy = 'reset'
+  try {
+    const result = await request('super.reset', {}, 60_000)
+    await loadSuperPilot()
+    return result
+  } finally {
+    store.superBusy = ''
+  }
+}
+
+/** 一键抢救：放开卡住的审批与运行，不动业务数据。 */
+export async function rescueSuperPilot() {
+  store.superBusy = 'rescue'
+  try {
+    const data = await request('super.rescue', {}, 60_000)
+    await loadSuperPilot()
+    return data?.result || null
+  } finally {
+    store.superBusy = ''
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* 自升级循环（evolve-loop.mjs）                                      */
 /* ------------------------------------------------------------------ */
 
@@ -1894,7 +2230,12 @@ let reflectPromise = null
 /** 电脑端不认识 reflect.* 时（旧版本）返回 true，页面据此收起整个面板。 */
 function unsupportedReflect(error) {
   const message = error instanceof Error ? error.message : String(error || '')
-  return message.includes('不支持该操作') || message.includes('不支持手机控制反思')
+  return (
+    message.includes('不支持该操作') ||
+    message.includes('不支持手机控制反思') ||
+    // request() 在产品版对整组自进化请求的早退文案：这是能力差异，不是读取失败。
+    message.includes('没有自进化功能')
+  )
 }
 
 function offlineReflect() {
@@ -2049,8 +2390,7 @@ export async function refreshSessions(force = false) {
     const data = await client.request('sessions.list')
     applySessions(data?.sessions || [], { requestedAt })
     if (Array.isArray(data?.workspaces)) {
-      // Pilot 的工作区是对象数组；新建对话的选择器只需要路径。
-      store.roots = data.workspaces.map((workspace) => workspace?.path).filter(Boolean)
+      applyWorkspaceList(data.workspaces)
       applyWorkspaceRoots(data)
       cacheSessions()
     }
@@ -2255,18 +2595,70 @@ export async function refreshRoots() {
   if (!client?.isConnected()) return
   try {
     const data = await client.request('workspaces.list')
-    if (Array.isArray(data?.workspaces)) {
-      store.roots = data.workspaces.map((workspace) => workspace?.path).filter(Boolean)
-    }
+    applyWorkspaceList(data?.workspaces)
     applyWorkspaceRoots(data)
   } catch (error) {
     toast(error?.message || t("读取工作目录失败"), 'none', 3000)
   }
 }
 
+/**
+ * 电脑端工作区列表 → 路径列表 + 「路径 → 电脑端显示名」。
+ *
+ * 只保留有路径的项；名称为空的（旧电脑端）不写映射，调用方自然回退到目录名。
+ */
+function applyWorkspaceList(workspaces) {
+  if (!Array.isArray(workspaces)) return
+  const paths = []
+  const names = {}
+  for (const workspace of workspaces) {
+    const path = String(workspace?.path || '')
+    if (!path) continue
+    // 任务目录（TASK-*）是主工作区下的子工作区：不能当成独立工作区列进选择器 /
+    // 项目列表，否则每建一个任务就多出一个工作区。会话分组会按 parentWorkspacePath
+    // 归到主工作区名下，这里只需要主工作区本身。
+    if (workspace?.parentPath) continue
+    paths.push(path)
+    const name = String(workspace?.name || '').trim()
+    if (name) names[workspacePathKey(path)] = name
+  }
+  store.roots = paths
+  // 合并而不是整体替换：会话自带的名字（rememberWorkspaceNames 补进来的）可能覆盖到
+  // 列表里没有的目录，整体替换会让那些目录又退回英文目录末段。同名路径照旧以这里的
+  // 最新名字为准，改过名的工作区不会留着旧名。
+  store.workspaceNames = { ...store.workspaceNames, ...names }
+}
+
+/**
+ * 会话自带的「工作区名」也记进映射。
+ *
+ * workspaces.list 列的是电脑端全部已登记工作区，但会话可能属于刚登记、还没进这份
+ * 列表的目录（例如手机端刚建过任务的应用工作区）。这时会话本身带着 workspaceName，
+ * 按路径记下来，会话列表分组、文件页、参照项目列表都能显示电脑端的中文名。
+ */
+function rememberWorkspaceNames(rows) {
+  for (const row of rows) {
+    const path = String(row?.workspacePath || row?.cwd || '')
+    const name = String(row?.workspaceName || '').trim()
+    if (!path || !name) continue
+    const key = workspacePathKey(path)
+    if (!key || store.workspaceNames[key] === name) continue
+    store.workspaceNames = { ...store.workspaceNames, [key]: name }
+  }
+}
+
+/** 某个工作区路径在电脑端的显示名；拿不到时返回空串，由调用方回退。 */
+export function workspaceNameOf(path) {
+  const key = workspacePathKey(path)
+  if (!key) return ''
+  return store.workspaceNames[key] || ''
+}
+
 function applyWorkspaceRoots(data) {
   if (!data || !Array.isArray(data.roots)) return
   store.workspaceRoots = data.roots.filter((root) => typeof root === 'string' && root)
+  // 默认工作区必须是已打开的工作区之一，否则（电脑端刚删掉它）宁可回退到选择器。
+  store.defaultWorkspacePath = resolveDefaultWorkspace(store.roots, data.defaultWorkspacePath)
 }
 
 /**
@@ -2321,7 +2713,7 @@ export async function createWorkspace(root, name, path = '') {
 export async function reloadHistory() {
   const sessionId = store.currentSessionId
   if (!sessionId) return
-  // 重新加载最新一页，之前的知识库定位窗口不再适用。
+  // 重新加载最新一页，之前的会话记录定位窗口不再适用。
   store.focusMessageId = ''
   store.historyNewer = false
   if (!client?.isConnected()) {
@@ -2358,9 +2750,14 @@ export async function reloadHistory() {
     if (cached) applyHistory(cached)
   }
   try {
+    // 首屏也要一页正文：不传 conversation 时电脑端按原始消息条数切页，而一段会话里
+    // 绝大多数是工具调用与工具结果（实测正文占 1% 上下），25 条原始消息过滤后常常
+    // 只剩 0–1 条对话——打开会话看起来就像「只加载了一条」。带上 conversation 后
+    // 一页是 25 条问答，电脑端还会把最新一轮的执行步骤接在后面。
     const data = await client.request('sessions.get', {
       sessionId,
-      limit: HISTORY_PAGE_SIZE
+      limit: HISTORY_PAGE_SIZE,
+      conversation: true
     })
     if (token !== store.historyToken || store.currentSessionId !== sessionId) return
     const messages = (Array.isArray(data?.session?.messages) ? data.session.messages : [])
@@ -2442,7 +2839,7 @@ export async function openSession(sessionId) {
 }
 
 /**
- * 从知识库打开某条历史消息：请求以命中项为中心的一页，
+ * 从会话记录打开某条历史消息：请求以命中项为中心的一页，
  * 更早的消息继续用「加载更早」补齐，更新的消息用「回到最新」回到末尾。
  */
 export async function openSessionAt(sessionId, messageId) {
@@ -2504,7 +2901,7 @@ export async function openSessionAt(sessionId, messageId) {
   }
 }
 
-/** 从知识库定位窗口回到最新一页。 */
+/** 从会话记录定位窗口回到最新一页。 */
 export async function backToLatest() {
   if (!store.currentSessionId) return
   await reloadHistory()
@@ -2513,7 +2910,7 @@ export async function backToLatest() {
 /**
  * 补齐会话尾部：中继丢帧、App 切到后台、局域网/中继切换都可能让
  * run.completed 收不到，此时手机会停在上一页，最后一轮问答看起来「消失」，
- * 而知识库每次都是重新请求，所以仍然能看到。
+ * 而会话记录每次都是重新请求，所以仍然能看到。
  * 用电脑端会话列表里的 messageCount 和上次拉取时的计数比较，只有确实多了消息
  * 才重新拉一页，避免每次前台对账都重复传输整页历史。
  */
@@ -2549,7 +2946,7 @@ export function syncSessionTail() {
 }
 
 /**
- * 会话知识库检索。
+ * 会话记录检索。
  * 联网时用电脑端的全量检索；电脑离线时退回本机缓存，结果里带上 source。
  */
 export async function searchKnowledge(query, options = {}) {
@@ -2593,7 +2990,7 @@ const KNOWLEDGE_MESSAGE_CACHE_SIZE = 6
 const knowledgeMessageCache = new Map()
 
 function stripKnowledgeImages(message) {
-  // 知识库只需要知道这条消息带过图片，不把 base64 正文留在内存里。
+  // 会话记录只需要知道这条消息带过图片，不把 base64 正文留在内存里。
   const blocks = Array.isArray(message.blocks) ? message.blocks : []
   return {
     id: message.id,
@@ -2642,7 +3039,7 @@ async function loadKnowledgeMessages(sessionId) {
 }
 
 /**
- * 读取某个会话的知识库：电脑端把整段会话整理成「我的指令 → Pilot 回复」返回；
+ * 读取某个会话的会话记录：电脑端把整段会话整理成「我的指令 → Pilot 回复」返回；
  * 旧版电脑端没有 sessions.knowledge 时分页拉取会话正文本地整理；
  * 电脑离线时用本机缓存的会话正文整理。
  */
@@ -2690,7 +3087,7 @@ export async function loadSessionKnowledge(sessionId, options = {}) {
       // 分页也失败时退回本机缓存。
     }
   }
-  // 电脑端整理好的知识库比本地历史缓存完整，优先使用。
+  // 电脑端整理好的会话记录比本地历史缓存完整，优先使用。
   const knowledge = loadKnowledgeCache(deviceId, id)
   if (knowledge && knowledge.pairs.length) {
     const matched = filterKnowledgePairs(knowledge.pairs, query)
@@ -2954,6 +3351,10 @@ function resetSessionState() {
   for (const key of Object.keys(planFactsAt)) delete planFactsAt[key]
   store.sessions = []
   store.roots = []
+  // 上一台电脑的工作区名称不能留给下一台，否则同名目录会显示别人的中文名。
+  store.workspaceNames = {}
+  // 断开后不再声称知道电脑端的默认工作区，否则下次连接会先落到旧目录。
+  store.defaultWorkspacePath = ''
   store.messages = []
   store.messageIds = {}
   store.currentSessionId = ''
@@ -3011,6 +3412,14 @@ function resetSessionState() {
   store.agentOnline = false
   store.desktopUpdate = null
   store.desktopUpdateSupported = null
+  store.appRestart = null
+  store.appRestartBusy = false
+  store.superStatus = null
+  store.superMessages = []
+  store.superLoading = false
+  store.superBusy = ''
+  store.superError = ''
+  store.superSupported = null
   store.agentVersion = ''
   store.serverError = ''
   store.connectionMessage = ''
@@ -3037,6 +3446,11 @@ function activatePairing(pairing) {
     // 旧缓存可能带着上次的运行中标记，冷启动时先全部清掉，等连上电脑再刷新。
     store.sessions = cached.sessions.map(withoutRunState)
     if (cached.roots.length) store.roots = cached.roots
+    // 断网冷启动先拿回「路径 → 电脑端显示名」，否则首屏的工作区选择器、
+    // 「在「xxx」新建」都会退回英文目录末段，连上电脑后才变回中文名。
+    if (cached.workspaceNames && Object.keys(cached.workspaceNames).length) {
+      store.workspaceNames = cached.workspaceNames
+    }
     // 断网冷启动也要显示上次的待办数量，并补上还没同步的离线待办。
     rebuildTodoCounts()
   }
@@ -3214,7 +3628,7 @@ function startClient() {
       }
       void refreshAll()
       if (store.currentSessionId) {
-        // 重连后保持知识库定位：仍在原来那条命中消息附近，而不是跳回末尾。
+        // 重连后保持会话记录定位：仍在原来那条命中消息附近，而不是跳回末尾。
         if (store.focusMessageId) {
           void openSessionAt(store.currentSessionId, store.focusMessageId)
         } else {
@@ -3348,7 +3762,7 @@ export async function pairWithPayload(payload) {
       room: result.room || payload.room || '',
       roomKey: result.roomKey || payload.roomKey || '',
       access: payload.access || '',
-      deviceId: payload.deviceId,
+      deviceId: result.deviceId || payload.deviceId,
       deviceName: result.deviceName || payload.deviceName,
       phoneId,
       phoneName,
@@ -3380,6 +3794,17 @@ export async function pairWithPayload(payload) {
     return false
   } finally {
     store.pairBusy = false
+  }
+}
+
+/** 用电脑上显示的 9 位唯一码 + 6 位动态密码直接配对，不需要扫码或电脑确认。 */
+export async function pairWithCode({ code, password, relayUrl }) {
+  try {
+    const payload = codePairingPayload({ code, password, relayUrl })
+    return await pairWithPayload(payload)
+  } catch (error) {
+    store.pairError = error?.message || String(error)
+    return false
   }
 }
 
@@ -3648,6 +4073,32 @@ export async function forkSession(sessionId) {
 }
 
 /**
+ * 会话被删掉后的本地收尾：未读标记、草稿、待办计数、执行模式缓存，
+ * 以及「它恰好是当前打开的会话」时把正文、队列、运行态一起复位，
+ * 否则列表里已经没有这条了，页面还在显示它的内容。
+ */
+function forgetSessionLocally(id) {
+  clearSessionUnread(id)
+  clearDraft(`session:${id}`)
+  delete store.todoCounts[id]
+  delete store.sessionModes[id]
+  if (store.currentSessionId !== id) return
+  store.currentSessionId = ''
+  store.currentSession = null
+  store.messages = []
+  store.messageIds = {}
+  store.historyBefore = null
+  store.historyNewer = false
+  store.tailCount = 0
+  store.queue = []
+  store.todos = []
+  store.todosSessionId = ''
+  store.scheduled = []
+  store.scheduledSessionId = ''
+  resetStream()
+}
+
+/**
  * 删除任务：电脑端会同时清掉它的回退点。删除的是当前会话时，
  * 手机端把正文、待办、队列和运行态一起复位，避免继续显示已不存在的任务。
  */
@@ -3657,27 +4108,25 @@ export async function deleteSession(sessionId) {
   if (!client?.isConnected()) throw new Error(t("尚未连接电脑"))
   await request('sessions.delete', { sessionId: id })
   store.sessions = store.sessions.filter((item) => item.id !== id)
-  clearSessionUnread(id)
-  clearDraft(`session:${id}`)
-  delete store.todoCounts[id]
-  delete store.sessionModes[id]
-  if (store.currentSessionId === id) {
-    store.currentSessionId = ''
-    store.currentSession = null
-    store.messages = []
-    store.messageIds = {}
-    store.historyBefore = null
-    store.historyNewer = false
-    store.tailCount = 0
-    store.queue = []
-    store.todos = []
-    store.todosSessionId = ''
-    store.scheduled = []
-    store.scheduledSessionId = ''
-    resetStream()
-  }
+  forgetSessionLocally(id)
   await refreshSessions(true)
   return true
+}
+
+/**
+ * 清掉「已完成待查看」的提醒标记。
+ *
+ * 只动本地的标记，不删会话：记录、消息、回退点、待办都留在原地，
+ * 用户随时还能点开看。失败提醒（status === 'failed'）保留——那是要人去处理
+ * 失败的，顺手清掉等于把问题藏起来。返回清掉的条数，0 表示本来就没得清。
+ */
+export function clearDoneUnread() {
+  const marks = store.unreadSessions || {}
+  const ids = doneUnreadIds(marks, store.sessions)
+  if (!ids.length) return 0
+  for (const id of ids) delete marks[id]
+  saveUnreadSessions(storageDeviceId(), marks)
+  return ids.length
 }
 
 /** 失败/中断后从最后一条指令重新跑一次。 */
@@ -5231,6 +5680,27 @@ export function visibleQueue(sessionId) {
   return store.queue.filter((item) => item.sessionId === sessionId)
 }
 
+/**
+ * 「用 Pilot 改造这个应用」：应用目录只有电脑端知道（用户主目录下的 apps/<id>），
+ * 所以路径与开场白都由 `apps.chat` 算好交回来——手机端不传路径，否则等于
+ * 让手机指定任意目录当工作区。电脑端顺手把该目录登记成工作区（不切走桌面），
+ * 这里刷新一次工作区列表，再开一个预填开场白的新对话。
+ *
+ * 返回工作区路径，页面只负责跳转到聊天页。
+ */
+export async function startAppChat(pluginId) {
+  const id = String(pluginId || '').trim()
+  if (!id) throw new Error(t("没有指定要改造哪个应用"))
+  const data = await request('apps.chat', { pluginId: id }, LONG_TIMEOUT)
+  const record = data && typeof data === 'object' ? data : {}
+  const path = String(record.workspacePath || record.app?.dir || '').trim()
+  if (!path) throw new Error(t("电脑端没有返回应用目录，先更新电脑端再试"))
+  // 电脑端刚登记完工作区：不重读的话，新会话所属的目录在手机端列表里还不存在。
+  await refreshSessions(true)
+  startNewChat(path, String(record.prompt || ''))
+  return path
+}
+
 export function startNewChat(cwd, prompt = '') {
   store.currentSessionId = ''
   store.currentSession = null
@@ -5255,7 +5725,222 @@ export function startNewChat(cwd, prompt = '') {
   store.scheduledAllGroups = []
   store.scheduledAllAt = ''
   // 源码改造等入口可以预填第一句，用户仍可改完再发。
-  store.newChat = { cwd: cwd || '', title: t("新对话"), prompt: String(prompt || '') }
+  // 带上电脑端的工作区显示名：聊天页顶部副标题要用它，而不是目录末段。
+  store.newChat = {
+    cwd: cwd || '',
+    title: t("新对话"),
+    prompt: String(prompt || ''),
+    workspaceName: workspaceNameOf(cwd)
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* 远程 Pilot 管理（控制端）                                            */
+/* ------------------------------------------------------------------ */
+
+/** 旧版电脑端不认识 remote.* 操作：当作「不支持」而不是报错。 */
+function unsupportedRemote(error) {
+  const message = error instanceof Error ? error.message : String(error || '')
+  return (
+    message.includes('不支持该操作') ||
+    message.includes('远程节点不支持') ||
+    // 电脑端没注入 remote 服务（pilot serve 等）时的明确提示。
+    message.includes('不支持在手机上管理远程')
+  )
+}
+
+/** 用最新视图替换（或追加）列表里的同一台主机，页面无需整表重拉。 */
+function applyRemoteHost(view) {
+  const host = normalizeRemoteHost(view)
+  if (!host) return null
+  const list = Array.isArray(store.remoteHosts) ? store.remoteHosts.slice() : []
+  const index = list.findIndex((item) => item.id === host.id)
+  if (index === -1) list.push(host)
+  else list[index] = host
+  store.remoteHosts = list
+  return host
+}
+
+async function withRemoteBusy(id, task) {
+  const busyId = String(id || '')
+  store.remoteBusyId = busyId
+  try {
+    return await task()
+  } catch (error) {
+    if (unsupportedRemote(error)) store.remoteSupported = false
+    throw error
+  } finally {
+    if (store.remoteBusyId === busyId) store.remoteBusyId = ''
+  }
+}
+
+/** 读远程主机列表与「已允许反控本机」的对端列表。 */
+export async function loadRemotePilots() {
+  if (!client?.isConnected()) throw new Error(t('尚未连接电脑'))
+  store.remoteLoading = true
+  store.remoteError = ''
+  try {
+    const hostsData = await request('remote.hosts')
+    store.remoteHosts = normalizeRemoteHostList(hostsData)
+    try {
+      const peersData = await request('remote.reversePeers')
+      store.remotePeers = normalizeReversePeerList(peersData)
+    } catch {
+      // 反控对端是附加信息：旧电脑端没有它不阻塞主机列表。
+      if (!Array.isArray(store.remotePeers)) store.remotePeers = []
+    }
+    store.remoteSupported = true
+    return store.remoteHosts
+  } catch (error) {
+    if (unsupportedRemote(error)) {
+      store.remoteSupported = false
+      store.remoteHosts = null
+    }
+    store.remoteError = String(error?.message || error || '')
+    throw error
+  } finally {
+    store.remoteLoading = false
+  }
+}
+
+/** 粘贴接入码接入另一台电脑：linkText 来自对方电脑的「手机连接」。 */
+export async function pairRemotePilot(input) {
+  const linkText = String(input?.linkText || '').trim()
+  const name = String(input?.name || '').trim()
+  if (!linkText) throw new Error(t('请先粘贴对方电脑生成的接入码'))
+  store.remotePairBusy = 'link'
+  try {
+    const view = await request(
+      'remote.pair',
+      name ? { linkText, name } : { linkText },
+      LONG_TIMEOUT
+    )
+    applyRemoteHost(view)
+    store.remoteSupported = true
+    return view
+  } catch (error) {
+    if (unsupportedRemote(error)) store.remoteSupported = false
+    throw error
+  } finally {
+    store.remotePairBusy = ''
+  }
+}
+
+/** 用对方的唯一码 + 密码接入（对方电脑中继里显示的 6 位码）。 */
+export async function pairRemotePilotByCode(input) {
+  const code = String(input?.code || '').trim()
+  const password = String(input?.password || '').trim()
+  const name = String(input?.name || '').trim()
+  if (!code || !password) throw new Error(t('请填写唯一码和密码'))
+  store.remotePairBusy = 'code'
+  try {
+    const view = await request(
+      'remote.pairCode',
+      name ? { code, password, name } : { code, password },
+      LONG_TIMEOUT
+    )
+    applyRemoteHost(view)
+    store.remoteSupported = true
+    return view
+  } catch (error) {
+    if (unsupportedRemote(error)) store.remoteSupported = false
+    throw error
+  } finally {
+    store.remotePairBusy = ''
+  }
+}
+
+export async function connectRemotePilot(id) {
+  return withRemoteBusy(id, async () => {
+    const view = await request('remote.connect', { id }, LONG_TIMEOUT)
+    applyRemoteHost(view)
+    return view
+  })
+}
+
+export async function disconnectRemotePilot(id) {
+  return withRemoteBusy(id, async () => {
+    const view = await request('remote.disconnect', { id })
+    applyRemoteHost(view)
+    return view
+  })
+}
+
+export async function removeRemotePilot(id) {
+  return withRemoteBusy(id, async () => {
+    const data = await request('remote.remove', { id })
+    store.remoteHosts = normalizeRemoteHostList(data)
+    return store.remoteHosts
+  })
+}
+
+/** 改名：空字符串表示恢复显示对方自报的设备名。 */
+export async function renameRemotePilot(id, name) {
+  return withRemoteBusy(id, async () => {
+    const view = await request('remote.rename', {
+      id,
+      name: String(name || '').trim()
+    })
+    applyRemoteHost(view)
+    return view
+  })
+}
+
+/** 反控开关：请求对端写 reverse.set，成功后以返回视图回显。 */
+export async function setRemotePilotReverse(id, enabled) {
+  return withRemoteBusy(id, async () => {
+    const view = await request('remote.setReverse', {
+      id,
+      enabled: enabled === true
+    })
+    applyRemoteHost(view)
+    return view
+  })
+}
+
+/** 让电脑端在那台机器上打开 SSH 终端；手机只负责提示结果。 */
+export async function openRemotePilotSshTerminal(id) {
+  return withRemoteBusy(id, () => request('remote.openSshTerminal', { id }, LONG_TIMEOUT))
+}
+
+/** 对方没开 SSH 时的修复动作（让对方电脑打开系统设置页）；没有修复动作返回 null。 */
+export async function fetchRemotePilotSshFix(id) {
+  try {
+    return await request('remote.sshFix', { id })
+  } catch {
+    return null
+  }
+}
+
+export async function openRemotePilotSshSettings(id) {
+  return withRemoteBusy(id, () => request('remote.openSshSettings', { id }, LONG_TIMEOUT))
+}
+
+/**
+ * 停掉远程主机上正在跑的一条会话（电脑端转发对端 chat.stop）。
+ * 成功后再拉一次主机视图：停止后那条会话何时从「线上正在跑」消失由对端决定。
+ */
+export async function stopRemotePilotSession(hostId, sessionId) {
+  const id = String(hostId || '').trim()
+  const sid = String(sessionId || '').trim()
+  if (!id) throw new Error(t('缺少远程主机'))
+  if (!sid) throw new Error(t('缺少要停止的会话'))
+  // 不套 withRemoteBusy：旧版电脑端不认识 remote.stopSession 时会回「远程节点不支持」，
+  // 套进去会把整个页面降级成「版本较旧」；这里只提示这一动作不支持。
+  const busyId = id
+  store.remoteBusyId = busyId
+  try {
+    await request('remote.stopSession', { id, sessionId: sid }, LONG_TIMEOUT)
+  } catch (error) {
+    if (unsupportedRemote(error)) {
+      throw new Error(t('这台电脑的 Pilot 版本较旧，不支持在手机上停止远程会话'))
+    }
+    throw error
+  } finally {
+    if (store.remoteBusyId === busyId) store.remoteBusyId = ''
+  }
+  await loadRemotePilots().catch(() => {})
+  return true
 }
 
 export function dispose() {

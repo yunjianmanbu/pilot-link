@@ -105,7 +105,7 @@
               class="user-image"
               :src="part.url"
               mode="aspectFill"
-              @click="previewImage(part.url)"
+              @click="previewImage(part.url, item)"
             />
           </view>
         </view>
@@ -192,6 +192,32 @@
                 >
                   <text class="link-chip-icon">↗</text>
                   <text class="link-chip-text">{{ link.label }}</text>
+                </view>
+              </view>
+              <!--
+                本机路径与图片同理：rich-text 内部点不到，抽出来单列成按钮。
+                路径点开进任务资源的「文件」分类并落到它所在目录；图片点开读字节预览大图。
+              -->
+              <view v-if="part.paths && part.paths.length" class="link-row">
+                <view
+                  v-for="entry in part.paths"
+                  :key="'path-' + entry.path"
+                  class="link-chip"
+                  @click.stop="openLocalPath(entry.path)"
+                >
+                  <text class="link-chip-icon">▤</text>
+                  <text class="link-chip-text">{{ entry.label }}</text>
+                </view>
+              </view>
+              <view v-if="part.images && part.images.length" class="link-row">
+                <view
+                  v-for="entry in part.images"
+                  :key="'image-' + entry.path"
+                  class="link-chip"
+                  @click.stop="previewChatImage(entry)"
+                >
+                  <text class="link-chip-icon">🖼</text>
+                  <text class="link-chip-text">{{ entry.name }}</text>
                 </view>
               </view>
             </view>
@@ -293,12 +319,16 @@
           <view class="stream-status">
             <view class="typing"><text></text><text></text><text></text></view>
             <text>{{ streamStatusLabel }}</text>
+            <text v-if="runBudget" class="stream-status-budget">{{ runBudget }}</text>
             <text v-if="runElapsed" class="stream-status-elapsed">{{ runElapsed }}</text>
           </view>
         </view>
       </view>
 
-      <view id="chat-bottom" class="bottom-anchor"></view>
+      <!-- 底部锚点放两个：scroll-into-view 只在值变化时滚动，到底要换着指。
+           第二个高度为 0，只借它的位置，不额外占留白。 -->
+      <view id="chat-bottom-a" class="bottom-anchor"></view>
+      <view id="chat-bottom-b" class="bottom-anchor" style="height: 0"></view>
     </scroll-view>
 
     <view v-if="permissions.length" class="permission-stack">
@@ -350,6 +380,50 @@
           <text class="plan-mark">{{ item.isDone ? '✓' : item.isActive ? '' : '○' }}</text>
           <text class="plan-text">{{ item.text }}</text>
         </view>
+      </view>
+    </view>
+
+    <!-- 电脑端建的分批计划：手机只负责展示。下一批由电脑端的 BatchController
+         在一轮正常结束后自己发，所以这里不需要也不能「开始下一批」。 -->
+    <view v-if="batches" class="todo-panel batch-panel">
+      <view class="todo-head" @click="batchOpen = !batchOpen">
+        <view class="todo-head-main">
+          <text class="todo-title">{{ t('分批') }}</text>
+          <text class="todo-count plan-progress">{{ batchCounter }}</text>
+          <text class="todo-hint">{{ batchHint }}</text>
+        </view>
+        <view class="todo-head-actions">
+          <text class="todo-chevron" :class="{ open: batchOpen }" />
+        </view>
+      </view>
+      <view v-if="batchOpen" class="todo-body">
+        <view class="batch-bar">
+          <view class="batch-bar-fill" :style="{ width: batchPercent + '%' }" />
+        </view>
+        <view
+          v-for="row in batchItems"
+          :key="row.key"
+          class="plan-item batch-item"
+          :class="row.className"
+        >
+          <text class="plan-mark">{{ row.mark }}</text>
+          <view class="batch-main">
+            <text class="plan-text">{{ row.title }}</text>
+            <text v-if="row.pages.length" class="batch-meta">
+              {{ row.pages.length === 1 ? t('1 页') : t('{v1} 页', { v1: row.pages.length }) }}
+            </text>
+            <text v-if="row.remote" class="batch-meta">{{ t('远程执行') }}</text>
+            <text v-if="row.note" class="batch-meta">{{ row.note }}</text>
+          </view>
+          <text class="batch-status">{{ batchStatusText(row.status) }}</text>
+        </view>
+        <text class="batch-foot">
+          {{
+            batches.autoAdvance
+              ? t('每批跑完自动开始下一批，手机可以关掉屏幕')
+              : t('自动推进已关闭，下一批要回到电脑上点继续')
+          }}
+        </text>
       </view>
     </view>
 
@@ -587,7 +661,7 @@
       </view>
     </view>
 
-    <!-- 从知识库定位到旧消息后，提示还有更新的内容可以回到末尾。 -->
+    <!-- 从会话记录定位到旧消息后，提示还有更新的内容可以回到末尾。 -->
     <view v-if="store.historyNewer" class="newer-bar" @click="returnToLatest">
       <text class="newer-bar-text">{{ t('↓ 回到最新消息') }}</text>
     </view>
@@ -653,10 +727,10 @@
           v-for="(image, index) in images"
           :key="`image-${index}`"
           class="attach-thumb"
-          @click="removeImage(index)"
+          @click="previewImage(image.preview || image.url)"
         >
           <image :src="image.preview || image.url" mode="aspectFill" class="attach-thumb-img" />
-          <text class="attach-x">×</text>
+          <text class="attach-x" @click.stop="removeImage(index)">×</text>
         </view>
       </view>
       <view class="mode-row">
@@ -680,21 +754,64 @@
             :class="{ disabled: store.sending || running || references.length >= 8 }"
             @click="openReferences"
           >{{ t('参照{v1}', { v1: references.length ? ` ${references.length}` : '' }) }}</text>
+          <!--
+            语音开关只在电脑端装了 funasr-asr 插件、启用并授予 asr:transcribe 时
+            才存在。位置见下面的 .composer-field：它内嵌在输入框右端、与输入框
+            严格同高，所以既在输入框最右侧，又不额外占一行。没装插件时不渲染。
+          -->
         </view>
       </view>
       <view class="input-row">
-        <textarea
-          v-model="draft"
-          class="composer-input"
-          :auto-height="!draftLong"
-          :style="draftLong ? { height: '320rpx' } : {}"
-          :maxlength="-1"
-          :disabled="store.sending"
-          :placeholder="t('输入指令，发送给这台电脑…')"
-          :show-confirm-bar="false"
-          :cursor-spacing="24"
-          :adjust-position="true"
-        />
+        <!--
+          输入框与语音开关共用一块容器：开关内嵌在输入框的最右端、与输入框同高，
+          输入框右侧留出它的宽度。这样「语音」落在输入框最右侧而不把框挤窄，
+          发送按钮仍旧是最右的主操作。高度固定 96rpx，长指令在框内滚动。
+        -->
+        <view class="composer-field" :class="{ 'with-voice': asrVisible }">
+          <!--
+            语音模式：按住说话，松手立即识别。
+            用 touchstart/touchend 而不是 click：click 拿不到“按住了多久”与“手指有没有滑走”，
+            也没法做到松手即结束。
+          -->
+          <view
+            v-if="asrMode"
+            class="asr-hold"
+            :class="{ recording: asrRecording, busy: asrBusy, disabled: store.sending || running }"
+            @touchstart.stop.prevent="startHoldAsr"
+            @touchmove.stop.prevent="moveHoldAsr"
+            @touchend.stop.prevent="endHoldAsr"
+            @touchcancel.stop.prevent="cancelHoldAsr"
+          >
+            <text class="asr-hold-label">{{ asrHoldLabel }}</text>
+          </view>
+          <textarea
+            v-else
+            v-model="draft"
+            class="composer-input"
+            :maxlength="-1"
+            :auto-height="false"
+            :disabled="store.sending"
+            :placeholder="t('输入指令，发送给这台电脑…')"
+            :show-confirm-bar="false"
+            :cursor-spacing="24"
+            :adjust-position="true"
+          />
+          <!-- 开关是 composer-field 的兄弟节点，手指按它不会冒泡进按住区。 -->
+          <view
+            v-if="asrVisible"
+            class="voice-toggle"
+            :class="{
+              active: asrMode,
+              recording: asrRecording || asrBusy,
+              disabled: store.sending || running || asrBusy
+            }"
+            hover-class="voice-toggle-press"
+            :hover-stay-time="90"
+            @click="toggleAsrMode"
+          >
+            <text class="voice-toggle-label">{{ asrMode ? t('键盘') : t('语音') }}</text>
+          </view>
+        </view>
         <button
           class="send-btn"
           :disabled="store.sending || filesUploading || (!draft.trim() && !images.length) || !canSend"
@@ -1077,16 +1194,59 @@ import AppPicker from '../../components/app-picker/app-picker.vue'
 import AppSheet from '../../components/app-sheet/app-sheet.vue'
 import AppTimeSheet from '../../components/app-time-sheet/app-time-sheet.vue'
 import { copyText, stageSelectionText } from '../../lib/clipboard.js'
-import { openExternalUrl, openWebPreview } from '../../lib/files.js'
+import {
+  IMAGE_PREVIEW_LIMIT,
+  bytesToBase64,
+  imageDataUrl,
+  openExternalUrl,
+  openWebPreview,
+  readRemoteBytes
+} from '../../lib/files.js'
+import {
+  ASR_CHUNK_METHOD,
+  ASR_FINISH_METHOD,
+  ASR_FINISH_WAIT_MS,
+  ASR_HOLD_CANCEL_DISTANCE,
+  ASR_STATUS_METHOD,
+  asrAudioFact,
+  asrAudioFormat,
+  asrChunkBytes,
+  asrDraft,
+  asrFailureText,
+  asrFormatUnsupported,
+  asrHoldDecision,
+  asrNormalizePcm,
+  asrReadRecording,
+  asrReadRecordingViaPlus,
+  asrSnapshot,
+  asrVisibility,
+  asrVisibilityOffline,
+  createVoiceRecorder,
+  newAsrSessionId
+} from '../../lib/asr.js'
 import { MODE_LABELS, messageTime, projectName, relativeTime, shortText, summarizeToolInput } from '../../lib/format.js'
 import { pickImageAttachments } from '../../lib/image.js'
 import { pickUploadFiles, uploadFileToWorkspace } from '../../lib/upload.js'
 import { renderMarkdown } from '../../lib/markdown.js'
+import {
+  dirOfPath,
+  extractImageRefs,
+  extractLocalPaths,
+  fileNameOf,
+  toWorkspaceRelative
+} from '../../lib/inline-path.js'
 import { extractLinks, linkLabel, linkifySegments } from '../../lib/media.js'
 import { modelOptionLabel } from '../../lib/model-label.js'
 import { planRows } from '../../lib/plan.js'
-import { createPressGesture } from '../../lib/press.js'
-import { runProgressParts } from '../../lib/run-progress.js'
+import { batchProgress, batchRows } from '../../lib/batches.js'
+import { createPressGesture, touchPoint } from '../../lib/press.js'
+import { runProgressParts, runStepBudgetLabel } from '../../lib/run-progress.js'
+import {
+  BOTTOM_FOLLOW_DELAYS,
+  nextBottomAnchor,
+  resolveFollowState,
+  stickToBottom
+} from '../../lib/chat-scroll.js'
 import { clearDraft, loadDraft, saveDraft } from '../../lib/storage.js'
 import {
   addMemory,
@@ -1143,7 +1303,8 @@ import {
   updateQueueItem,
   updateScheduledTask,
   updateTodo,
-  visibleQueue
+  visibleQueue,
+  workspaceNameOf
 } from '../../store/index.js'
 import { t } from '../../lib/i18n.js'
 
@@ -1243,7 +1404,11 @@ function buildParts(message, index, theme) {
         links:
           message.role === 'assistant'
             ? extractLinks(text).map((url) => ({ url, label: linkLabel(url) }))
-            : null
+            : null,
+        // 同一段正文里的本机路径与图片，同样抽出来单列按钮：路径跳文件面板，
+        // 图片读回字节走 uni.previewImage（手机端 rich-text 里的 img 点不动也读不到本地文件）。
+        paths: message.role === 'assistant' ? extractLocalPaths(text) : null,
+        images: message.role === 'assistant' ? extractImageRefs(text) : null
       })
     } else if (block.type === 'thinking') {
       parts.push({ kind: 'thinking', key, text: block.text || '' })
@@ -1320,7 +1485,7 @@ export default {
       modelSettings: null,
       modelsLoading: false,
       modelSaving: false,
-      // 知识、文件收进「更多」弹层：头部只留标题与执行控制，标题才有位置。
+      // 会话记录、文件收进「更多」弹层：头部只留标题与执行控制，标题才有位置。
       moreOpen: false,
       modeTouched: false,
       queueOpen: false,
@@ -1340,6 +1505,8 @@ export default {
       deleteMessageBusy: false,
       // 计划面板默认收起，需要时手动展开，避免长时间运行挤占输入区。
       planOpen: false,
+      // 分批计划同样默认收起：头部已经给出「第几批/共几批」。
+      batchOpen: false,
       turnPlanOpen: {},
       todoDraft: '',
       // 待办面板默认收起：头部只显示数量，全部发送放在展开后的列表底部。
@@ -1353,9 +1520,39 @@ export default {
       execExpanded: {},
       scrollTarget: '',
       nearBottom: true,
-      // 知识库定位只自动滚动一次，之后用户自己翻看历史时不再被拉回命中项。
+      // 消息区视口高度：uni 的 scroll 事件只给 scrollTop / scrollHeight、不给
+      // clientHeight，缺了它就算不出「离底还有多少」，判定会退回方向猜测。
+      viewportHeight: 0,
+      // 会话记录定位只自动滚动一次，之后用户自己翻看历史时不再被拉回命中项。
       focusScrolled: false,
       permissionStamp: 0,
+      // 语音录入：asrVisible 由电脑端 asr.status 决定，插件没装就一直是 false。
+      asrVisible: false,
+      // 语音/文字模式：只有在能语音输入时才允许切到 true，输入框会整块换成按住区。
+      asrMode: false,
+      asrRecording: false,
+      asrBusy: false,
+      asrSessionId: '',
+      // 按住手势：起点用来算位移，asrHoldStart 用来算按住了多久。
+      asrHoldStart: 0,
+      asrHoldOrigin: null,
+      asrHoldMoved: false,
+      asrStopGuard: null,
+      // 开始录音那一刻的草稿：转写每次都从它重算，中间结果不会越叠越多。
+      asrBaseDraft: '',
+      asrIndex: 0,
+      asrText: '',
+      asrRecorder: null,
+      // 上行帧序号：插件只用来发现丢帧，单调递增就行。
+      asrSeq: 0,
+      // 这段录音的真实形态（采样率/声道/位深）：空文本时拼进提示，
+      // 是采集端给错了参数还是上游不吃，一句话就能分清。
+      asrAudioFact: '',
+      // 上传证据：音频字节数、总片数、已发片数。失败提示里用它分清
+      // 「音频没送完」与「送完了但上游没给字」——这两种以前都显示同一句话。
+      asrUploadFact: '',
+      asrUploadTotal: 0,
+      asrUploadSent: 0,
       images: [],
       references: [],
       picking: false,
@@ -1466,10 +1663,11 @@ export default {
       if (this.uploadProgress > 0) return t("上传 {v1}%", { v1: this.uploadProgress })
       return t("上传中…")
     },
-    // 长指令超过 6 行或 240 字后固定输入框高度、内部滚动，
-    // 否则 auto-height 会一直长下去，把消息区和发送按钮挤出屏幕。
-    draftLong() {
-      return this.draft.length > 240 || this.draft.split('\n').length > 6
+    /** 按住区的提示语：三态一目了然，用户不会在录音中又按一次。 */
+    asrHoldLabel() {
+      if (this.asrBusy) return t("识别中…")
+      if (this.asrRecording) return t("松开结束")
+      return t("按住说话")
     },
     todoOffline() {
       return !this.connected || !this.agentOnline
@@ -1483,7 +1681,12 @@ export default {
     subtitle() {
       const session = store.currentSession
       const parts = []
-      if (session?.cwd) parts.push(projectName(session))
+      // 新对话还没有会话对象，但已知道落在哪个工作区：先显示出来，
+      // 用户才知道这条任务建到哪儿了。
+      const cwd = session?.cwd || store.newChat?.cwd || ''
+      // 工作区名取电脑端侧栏上的那个（应用工作区是应用中文名），与电脑端保持一致。
+      const workspaceName = String(session?.workspaceName || store.newChat?.workspaceName || '').trim()
+      if (cwd) parts.push(workspaceName || workspaceNameOf(cwd) || projectName({ cwd }))
       parts.push(MODE_LABELS[this.modeValue] || this.modeValue)
       if (this.running) parts.push(t("执行中"))
       return parts.join(' · ')
@@ -1586,6 +1789,10 @@ export default {
       if (parts.step > 1) return t('正在执行第 {v1} 步', { v1: parts.step })
       return t('执行中…')
     },
+    // 步数预算「12 / 300」：拿不到上限时为空串，等待行就与以前一样只有步号。
+    runBudget() {
+      return runStepBudgetLabel(this.currentRun)
+    },
     // 不足 3 秒的秒数只会闪一下，纯函数返回空串，模板据此不渲染这一段。
     // nowTick 必须在这里被读到，否则定时器改了它 computed 也不会重算。
     runElapsed() {
@@ -1628,6 +1835,39 @@ export default {
     },
     planDone() {
       return this.planItems.filter((item) => item.isDone).length
+    },
+    // 电脑端的分批计划：store 已经归一化过，这里只算展示用的数字。
+    batches() {
+      return store.currentSession?.batches || null
+    },
+    batchProgress() {
+      return batchProgress(this.batches)
+    },
+    batchItems() {
+      return batchRows(this.batches)
+    },
+    batchPercent() {
+      return Math.round(this.batchProgress.ratio * 100)
+    },
+    // 头部：「第 3/8 批」。没有正在跑的批次时按已完成数推下一批，
+    // 让刚建好还没起飞的计划也显示「第 1/8 批」而不是空着。
+    batchCounter() {
+      const progress = this.batchProgress
+      if (!progress.total) return ''
+      const finished = progress.done + progress.failed + progress.skipped
+      const index = progress.currentIndex || Math.min(finished + 1, progress.total)
+      return t('第 {v1}/{v2} 批', { v1: index, v2: progress.total })
+    },
+    batchHint() {
+      const rows = this.batchItems
+      const active = rows.find((row) => row.isActive)
+      if (active) return active.title
+      const failed = rows.find((row) => row.isFailed)
+      if (failed) return t('第 {v1} 批失败', { v1: failed.index })
+      const progress = this.batchProgress
+      if (progress.total && progress.done >= progress.total) return t('全部完成')
+      const next = rows.find((row) => row.status === 'pending')
+      return next ? next.title : ''
     },
     pendingTodos() {
       return (store.todos || []).filter((item) => item?.status === 'pending')
@@ -1715,7 +1955,7 @@ export default {
     // 分享只分享应用，入口统一放在设置 → 关于，不再出现在任务会话里。
     moreOptions() {
       return [
-        { label: t('知识') },
+        { label: t('会话') },
         { label: t('文件') },
         { label: t('重命名') },
         { label: t('回退点') },
@@ -1818,8 +2058,19 @@ export default {
     }
   },
   watch: {
+    'store.connectionState'(state) {
+      // 连接一断，电脑端能不能听写就无从得知：按钮先收起来，正在录的那段
+      // 也停掉（否则停止回调会对着已断的连接发 finish，只能等到超时）。
+      if (state !== 'connected') {
+        this.asrVisible = false
+        if (this.asrRecording || this.asrRecorder) this.abortAsr('')
+        return
+      }
+      // 重连后插件可能刚装上/被启用：重问一次，不看旧结论。
+      void this.refreshAsrAvailability()
+    },
     'messagesTailKey'() {
-      // 知识库定位刚加载完时先滚到命中消息，不要拽回底部。
+      // 会话记录定位刚加载完时先滚到命中消息，不要拽回底部。
       if (store.focusMessageId && !this.focusScrolled) {
         this.scrollToFocus()
         return
@@ -1833,6 +2084,16 @@ export default {
     'store.streamText'() {
       this.autoScroll()
     },
+    'store.historyLoading'(loading) {
+      // 首屏历史（含先用缓存占位、随后被网络页替换）落下来之后才真正有正文：
+      // 这一次必须强制到底，否则首屏只滚到了「加载提示」那一屏。
+      // 加载更早 / 用户上翻 / 会话记录定位窗口都不算到底，交给 stickToBottom 拦住。
+      if (loading) return
+      if (!stickToBottom({ nearBottom: this.nearBottom, focusMessageId: store.focusMessageId })) {
+        return
+      }
+      this.autoScroll(true)
+    },
     'store.permissions.length'() {
       this.autoScroll()
     },
@@ -1843,6 +2104,11 @@ export default {
       this.flushDraft()
       partsCache.clear()
       this.focusScrolled = false
+      // 切到另一个会话总是从最新一条看起：上一段留在 nearBottom=false 的话，
+      // 新会话的正文就算到了也不会滚起来（用户看到的就是很久以前的消息）。
+      this.nearBottom = true
+      // 新会话的 scrollTop 从 0 重新开始，旧的位移基线会把这一次当成上翻。
+      this._lastScrollTop = null
       this.todoEditingId = ''
       this.todoEditDraft = ''
       this.queueEditingId = ''
@@ -1879,20 +2145,22 @@ export default {
     // “和 Pilot 聊源码改造”等入口会带一句开场白，只预填一次，不自动发送。
     let seed = ''
     if (options?.new) {
-      if (!store.newChat) startNewChat('')
+      // 电脑端给了默认工作区就直接落那里：手机端「新建任务」不再要求先选目录。
+      // 旧版电脑端不返回这个字段，传空串时由电脑端自己回退到默认 / 当前工作区。
+      if (!store.newChat) startNewChat(store.defaultWorkspacePath || '')
       seed = String(store.newChat?.prompt || '')
       if (seed) store.newChat.prompt = ''
     } else if (options?.id) {
       const id = decodeURIComponent(options.id)
       const focus = typeof options.focus === 'string' ? decodeURIComponent(options.focus) : ''
       if (focus) {
-        // 知识库命中：以这条消息为中心加载历史，并滚动高亮。
+        // 会话记录命中：以这条消息为中心加载历史，并滚动高亮。
         this.modeValue = sessionMode(id)
         void openSessionAt(id, focus).then(() => {
           this.$nextTick?.(() => this.scrollToFocus(true))
         })
       } else if (store.currentSessionId !== id || store.focusMessageId) {
-        // 从知识库的「打开会话」进来时，清掉上一次的定位窗口，回到最新一页。
+        // 从会话记录的「打开会话」进来时，清掉上一次的定位窗口，回到最新一页。
         this.modeValue = sessionMode(id)
         void openSession(id)
       } else if (store.messages.length === 0 && !store.historyLoading) {
@@ -1906,6 +2174,10 @@ export default {
     this.restoreDraft(this.draftKeyForCurrent())
     if (seed && !this.draft.trim()) this.draft = seed
     if (store.newChat) void this.loadQuickPrompts()
+  },
+  onReady() {
+    // 消息区高度不在 scroll 事件里，先量一次，否则「离底还有多少」永远算不出来。
+    this.measureChatViewport()
   },
   onShow() {
     init()
@@ -1921,6 +2193,8 @@ export default {
     void loadTodos(store.currentSessionId)
     void loadScheduled(store.currentSessionId)
     if (store.currentSessionId && !this.modelSettings) void this.loadSessionModels(true)
+    // 插件可能刚在电脑端装上/启用：每次回到前台都重问一次，不留缓存。
+    void this.refreshAsrAvailability()
     // 回到会话页时核对一次尾部：运行期间 App 可能在后台、断线或切换直连，
     // 收尾事件丢了的话这里会把最后一轮问答补回来（内容没变时不会多发请求）。
     void syncSessionTail()
@@ -1930,17 +2204,33 @@ export default {
         : store.defaultMode || 'auto'
     }
     if (store.focusMessageId) this.scrollToFocus()
-    else this.autoScroll(true)
+    else if (this.nearBottom !== false) {
+      // 用户上翻看历史时切出去再回来（图片预览、别的页、切前后台）不应该被拉回底部：
+      // 只有本来就在跟随底部时才补一次到底。
+      this.measureChatViewport()
+      this.autoScroll(true)
+    }
   },
   onHide() {
     // 切后台时也可能被系统回收，先把还没落盘的草稿写掉。
     this.flushDraft()
+    // 录音在后台拿不到麦克风，这里收掉，回来再按可用性重新判定。
+    if (this.asrRecording || this.asrRecorder) this.abortAsr('')
     // 后台不累计界面秒数：回来时 onShow 会重新起表并按 startedAt 重算。
     this.stopRunTicker()
   },
   onUnload() {
     this.stopRunTicker()
+    // 到底补滚的排期跟着页面一起收，否则离开会话后还会去改已经销毁的 scrollTarget。
+    if (this._scrollTimer) clearTimeout(this._scrollTimer)
+    this._scrollTimer = null
+    for (const timer of this._followTimers || []) clearTimeout(timer)
+    this._followTimers = []
     this.flushDraft()
+    if (this.asrStopGuard) clearTimeout(this.asrStopGuard)
+    this.asrStopGuard = null
+    this.asrRecorder?.dispose()
+    this.asrRecorder = null
     this.messagePress?.dispose()
     if (
       this.keyboardBarsHandler &&
@@ -1951,6 +2241,322 @@ export default {
     }
   },
   methods: {
+    /**
+     * 问一次电脑端：语音插件装了没、启用了没、授权了没。
+     *
+     * 三个条件任一不满足就不显示按钮（判定在 lib/asr.js 里），所以离线、
+     * 旧版电脑端、插件半装好这些情况一律当作「没有语音」，不会显示一个点了
+     * 只会报错的麦克风。
+     */
+    async refreshAsrAvailability() {
+      let visible = asrVisibilityOffline().visible
+      if (store.pairing && store.connectionState === 'connected') {
+        try {
+          visible = asrVisibility(await request(ASR_STATUS_METHOD, {}, 8_000)).visible
+        } catch {
+          visible = asrVisibilityOffline().visible
+        }
+      }
+      this.asrVisible = visible
+      // 语音不可用时把模式收回文字，否则输入区会留成一块按不动的「按住说话」。
+      if (!visible) {
+        this.asrMode = false
+        if (this.asrRecording) this.abortAsr('')
+      }
+    },
+    /** 切到语音模式时收起键盘，否则键盘会把按住区顶得只剩一条缝。 */
+    toggleAsrMode() {
+      if (this.asrBusy || store.sending || this.running) return
+      if (this.asrRecording) this.asrRecorder?.stop()
+      this.asrMode = !this.asrMode
+      // 切换是一次「形态改变」，不是普通点击：轻震一下让手指确认已经换到按住区，
+      // 否则收起键盘后的静默容易被当成没点中。拿不到震动 API 的平台忽略即可。
+      try {
+        uni.vibrateShort({ type: 'light' })
+      } catch {
+        // 不支持震动的平台（H5 / 部分平板）忽略。
+      }
+      if (this.asrMode && typeof uni.hideKeyboard === 'function') uni.hideKeyboard()
+    },
+    /** 建一次录音会话：按住开始与旧的点按入口共用这一份初始化。 */
+    beginAsr() {
+      const recorder = createVoiceRecorder(uni, {
+        onFrame: (bytes) => this.sendAsrFrame(bytes),
+        onStop: () => void this.finishAsr(),
+        onError: (message) => this.abortAsr(message)
+      })
+      if (!recorder) {
+        uni.showToast({ title: t("这台手机不支持实时录音"), icon: 'none' })
+        return null
+      }
+      // 开始那一刻的草稿是基准：后面每次转写都从它重算，不会把同一句叠两遍。
+      this.asrBaseDraft = this.draft
+      this.asrText = ''
+      this.asrIndex = 0
+      this.asrSeq = 0
+      this.asrSessionId = newAsrSessionId()
+      this.asrRecorder = recorder
+      this.asrRecording = true
+      recorder.start()
+      return recorder
+    },
+    /** 按住输入区：开始录；此时还不算一次有效输入，松手才定。 */
+    startHoldAsr(event) {
+      if (!this.asrMode || this.asrBusy || this.asrRecording) return
+      if (store.sending || this.running) return
+      this.asrHoldStart = Date.now()
+      this.asrHoldOrigin = touchPoint(event)
+      this.asrHoldMoved = false
+      this.beginAsr()
+    },
+    /** 手指滑走：标记一下，松手时当作取消，不送去识别。 */
+    moveHoldAsr(event) {
+      if (!this.asrRecording || this.asrHoldMoved) return
+      const point = touchPoint(event)
+      if (!point || !this.asrHoldOrigin) return
+      const dx = point.x - this.asrHoldOrigin.x
+      const dy = point.y - this.asrHoldOrigin.y
+      if (Math.hypot(dx, dy) > ASR_HOLD_CANCEL_DISTANCE) this.asrHoldMoved = true
+    },
+    /** 松手：没滑走且按住够久才识别；结束后自动回到文字模式好改字。 */
+    endHoldAsr() {
+      const recorder = this.asrRecorder
+      if (!recorder || !this.asrRecording) return
+      const decision = asrHoldDecision({ heldMs: Date.now() - this.asrHoldStart, moved: this.asrHoldMoved })
+      this.asrHoldStart = 0
+      this.asrHoldOrigin = null
+      this.asrHoldMoved = false
+      if (!decision.accepted) {
+        this.abortAsr(decision.reason === 'moved' ? t('已取消') : t('说话时间太短'))
+        return
+      }
+      recorder.stop()
+      // 平台上 onStop 偶尔不来：兜底一次，否则按钮会永久停在「识别中…」。
+      if (this.asrStopGuard) clearTimeout(this.asrStopGuard)
+      this.asrStopGuard = setTimeout(() => {
+        this.asrStopGuard = null
+        if (this.asrRecorder && !this.asrBusy) void this.finishAsr()
+      }, 1200)
+    },
+    /** 被系统手势/来电打断：当成取消，已经识别出的部分留在草稿里。 */
+    cancelHoldAsr() {
+      if (!this.asrRecording) return
+      this.asrHoldStart = 0
+      this.asrHoldMoved = false
+      this.abortAsr('')
+    },
+    /**
+     * 整段补发：把录音文件切成 32KB 一片串行送到电脑端，返回发出去的片数。
+     * 串行是必须的——并发发完会让插件的分片聚合顺序错乱，上游文本前后跳。
+     */
+    async uploadAsrRecording(sessionId, path) {
+      const convert = this.asrPathConvert()
+      const file = asrReadRecording(uni, path, convert) || (await asrReadRecordingViaPlus(this.plusApi(), path))
+      // 读不到文件必须报出来：以前这里静默当成「没录到声音」，用户看到的是
+      // 一句与事实无关的提示，于是很难分清到底是没说话、没权限还是读不到文件。
+      if (!file || !file.length) throw new Error(t('读不到这段录音，请检查存储权限'))
+      // 平台给的可能是 mp3/aac 容器而不是 16k 裸 PCM：压缩字节当 PCM 送进
+      // FunASR 不会报错，只会回一段空文本，表现就是「识别服务好像坏了」。
+      const format = asrAudioFormat(file)
+      if (asrFormatUnsupported(format)) throw new Error(t('录音格式不支持：{v1}', { v1: format }))
+      // 采样率与声道同样不受控：`format: 'PCM'` 在部分壳上返回 44.1kHz 立体声
+      // wav，裸 PCM 也可能是 8kHz，而 FunASR 只按 16k/16bit/单声道 解。参数错
+      // 一个它不报错，只回空文本——用户看到的就是「说完了没反应」。
+      this.asrAudioFact = asrAudioFact(file)
+      const pcm = asrNormalizePcm(file)
+      const slices = asrChunkBytes(pcm)
+      if (!slices.length) throw new Error(t('这段录音是空的，请重新按住说话'))
+      // 把「要发多少、发了多少」记在实例上：失败提示里带上它，才能分清
+      // 是「音频根本没送完」还是「送完了但上游没给字」。
+      this.asrUploadFact = `${pcm.length}字节`
+      this.asrUploadTotal = slices.length
+      this.asrUploadSent = 0
+      let sent = 0
+      for (const slice of slices) {
+        this.asrSeq += 1
+        try {
+          const payload = await request(
+            ASR_CHUNK_METHOD,
+            { sessionId, seq: this.asrSeq, audio: bytesToBase64(slice) },
+            20_000
+          )
+          this.applyAsrSnapshot(payload)
+          sent += 1
+          this.asrUploadSent = sent
+        } catch {
+          // 中途失败就停：继续发会让上游拿到的音频出现断层。
+          break
+        }
+      }
+      return sent
+    },
+    /** App 端才有 plus：H5 / PWA 上返回 null，调用方据此跳过原生读文件。 */
+    plusApi() {
+      return typeof plus !== 'undefined' ? plus : null
+    },
+    /** App 端把 _doc、file:// 这类路径统一成文件系统能读的绝对路径。 */
+    asrPathConvert() {
+      const io = this.plusApi()?.io
+      if (!io || typeof io.convertLocalFileSystemURL !== 'function') return null
+      return (path) => {
+        try {
+          return io.convertLocalFileSystemURL(path)
+        } catch {
+          return path
+        }
+      }
+    },
+    /** 一帧 128ms 的 PCM，发完就走，不排队也不等结果：丢一帧只丢一个字。 */
+    sendAsrFrame(bytes) {
+      const sessionId = this.asrSessionId
+      if (!sessionId) return
+      this.asrSeq += 1
+      const seq = this.asrSeq
+      request(ASR_CHUNK_METHOD, { sessionId, seq, audio: bytesToBase64(bytes) }, 20_000)
+        .then((payload) => this.applyAsrSnapshot(payload))
+        .catch(() => {
+          // 单帧失败不上报：整段录音还在，收尾时会再对齐一次全文。
+        })
+    },
+    /** 中间结果：整句重写，所以从基准草稿重算而不是追加。 */
+    applyAsrSnapshot(payload) {
+      const next = asrSnapshot({ index: this.asrIndex, text: this.asrText }, payload)
+      if (!next.changed) return
+      this.asrIndex = next.index
+      this.asrText = next.text
+      this.draft = asrDraft(this.asrBaseDraft, next.text)
+    },
+    /** 录音自然结束或被主动停止：拿最终全文，再放开按钮。 */
+    async finishAsr() {
+      const sessionId = this.asrSessionId
+      const recorder = this.asrRecorder
+      this.asrRecorder = null
+      this.asrRecording = false
+      if (this.asrStopGuard) {
+        clearTimeout(this.asrStopGuard)
+        this.asrStopGuard = null
+      }
+      if (!sessionId) return
+      this.asrBusy = true
+      this.asrAudioFact = ''
+      this.asrUploadFact = ''
+      this.asrUploadTotal = 0
+      this.asrUploadSent = 0
+      let sent = 0
+      try {
+        // 以录音文件为准：帧回调只在 mp3 格式下触发，而识别只吃 16k PCM，
+        // 两个条件不可能同时成立。文件是这段录音的完整音质，先整段补发；
+        // 确实读不到文件时才退回帧（帧可能已经送上去了，finish 还有机会出字）。
+        if (recorder && recorder.tempFilePath) {
+          try {
+            sent = await this.uploadAsrRecording(sessionId, recorder.tempFilePath)
+          } catch (error) {
+            if (!recorder.frames) throw error
+          }
+        }
+        // waitMs 必须传：不传时插件用自己的默认值 1200ms，而 FunASR 的
+        // offline 断句经常要 1.5–2.5 秒才回填。实测同一段话：等 3000ms 出
+        // 26 个字，不传只出 3 个字、稍快就说一个字都不回——用户看到的就是
+        // 「这一段没有识别出文字」。上半句「音频已送完」与这里无关。
+        const payload = await request(
+          ASR_FINISH_METHOD,
+          { sessionId, waitMs: ASR_FINISH_WAIT_MS },
+          ASR_FINISH_WAIT_MS + 4_000
+        )
+        this.applyAsrSnapshot(payload)
+        let heard = payload && typeof payload.text === 'string' ? payload.text.trim() : ''
+        // 插件把「上游连不上 / 积压」放在 message 里：以前只读 text，FunASR 没起
+        // 时用户看到的是「没录到声音」，排查方向直接错到麦克风上去。
+        let failure = asrFailureText(payload)
+        // 兜底：流式一路回来却是空文本（帧回调送上去的音频不可用、或上行半路
+        // 断掉），只要还有录音文件，就换一个会话把整段音频重传一次再收尾。
+        // 不做这一步，用户遇到的就是「说完了输入框里什么都没出现」。
+        if (!heard && recorder && recorder.tempFilePath) {
+          const retryId = newAsrSessionId()
+          const resent = await this.uploadAsrRecording(retryId, recorder.tempFilePath)
+          if (resent) {
+            sent += resent
+            this.asrSessionId = retryId
+            this.asrSeq = 0
+            // 新会话的序号从 0 重新开始，快照合并器里的 index 也必须归零；
+            // 不归零的话旧会话的高序号会把重传结果整段当成「过期快照」丢掉，
+            // 那这次兜底就白做了。
+            this.asrIndex = 0
+            this.asrText = ''
+            const second = await request(
+              ASR_FINISH_METHOD,
+              { sessionId: retryId, waitMs: ASR_FINISH_WAIT_MS },
+              ASR_FINISH_WAIT_MS + 4_000
+            )
+            this.applyAsrSnapshot(second)
+            heard = second && typeof second.text === 'string' ? second.text.trim() : ''
+            failure = asrFailureText(second) || failure
+          }
+        }
+        // 最后一层兜底：finish 回了空文本，但流式过程中已经有字落进草稿——
+        // 以已经落地的文本为准，否则会把用户已经看到的字当成「没识别」删掉
+        // 的错觉。
+        if (!heard) heard = String(this.asrText || '').trim()
+        if (heard) {
+          // 识别结果已经填进输入框，切回文字模式：用户下一步就是改字或点发送。
+          this.asrMode = false
+        } else {
+          // 区分两种完全不同的失败：音频没送完（连接/分片问题）vs 送完了没字（上游问题）。
+          // 以前它们都显示「这一段没有识别出文字」，排查时得来回猜。
+          const total = this.asrUploadTotal
+          const stalled = sent > 0 && total > 0 && sent < total
+          const evidence = [
+            stalled ? `${sent}/${total}片` : this.asrUploadFact,
+            this.asrAudioFact
+          ]
+            .filter(Boolean)
+            .join(' · ')
+          uni.showToast({
+            title:
+              failure ||
+              (stalled
+                ? `${t('音频只送出 {v1}/{v2} 片', { v1: sent, v2: total })}${this.asrAudioFact ? ` · ${this.asrAudioFact}` : ''}`
+                : sent
+                  ? `${t('这一段没有识别出文字')}${evidence ? ` · ${evidence}` : ''}`
+                  : t('没有录到声音，请检查麦克风权限')),
+            icon: 'none',
+            duration: 3000
+          })
+        }
+      } catch (error) {
+        uni.showToast({ title: error?.message || t("语音识别失败"), icon: 'none' })
+      } finally {
+        this.asrBusy = false
+        this.asrSessionId = ''
+        this.asrSeq = 0
+        recorder?.dispose()
+      }
+    },
+    /** 录音本身出错（没授权、被抢占）：已经听到的内容留在草稿里。 */
+    abortAsr(message) {
+      if (this.asrStopGuard) {
+        clearTimeout(this.asrStopGuard)
+        this.asrStopGuard = null
+      }
+      this.asrHoldStart = 0
+      this.asrHoldOrigin = null
+      this.asrHoldMoved = false
+      this.asrRecording = false
+      this.asrBusy = false
+      this.asrRecorder?.dispose()
+      this.asrRecorder = null
+      this.asrSessionId = ''
+      this.asrSeq = 0
+      if (message) uni.showToast({ title: message, icon: 'none' })
+    },
+    /** 分批状态的中文文案：与电脑端 BatchesPanel 的五种状态一一对应。 */
+    batchStatusText(status) {
+      if (status === 'running') return t('进行中')
+      if (status === 'done') return t('已完成')
+      if (status === 'failed') return t('失败')
+      if (status === 'skipped') return t('已跳过')
+      return t('待跑')
+    },
     /**
      * 运行秒表：只为了让「已运行 1m 35s」每秒重算。
      * 没在运行时不起定时器，避免会话页常驻一个每秒唤醒的计时器。
@@ -2007,13 +2613,87 @@ export default {
       const value = String(path || '')
       return value.split(/[\\/]/).filter(Boolean).pop() || value
     },
-    previewImage(url) {
+    previewImage(url, item) {
       if (!url) return
+      // 同一条消息里的多张图要能左右翻：只传一张时 uni.previewImage 看不到
+      // 另外几张，用户得退出来再点下一张。
+      const images = (item?.parts || [])
+        .filter((part) => part.kind === 'image' && part.url)
+        .map((part) => part.url)
+      const urls = images.length ? images : [url]
       try {
-        uni.previewImage({ urls: [url], current: url })
+        uni.previewImage({ urls, current: url })
       } catch {
         // ignore
       }
+    },
+    /**
+     * 回复里点了一条本机路径：进任务资源的「文件」分类并落到它所在目录。
+     * 绝对路径不在会话工作区里时只提示 —— 手机端只能列工作区内的目录。
+     */
+    openLocalPath(raw) {
+      const workspace = this.sessionWorkspacePath()
+      const relative = toWorkspaceRelative(workspace, raw)
+      if (!relative) {
+        uni.showToast({
+          title: t('这个路径不在当前工作区里，文件页只能在工作区内定位'),
+          icon: 'none'
+        })
+        return
+      }
+      const dir = dirOfPath(relative)
+      const query = [
+        `sessionId=${encodeURIComponent(store.currentSessionId || '')}`,
+        'tab=workspace',
+        `dir=${encodeURIComponent(dir === '.' ? '' : dir)}`
+      ].join('&')
+      uni.navigateTo({ url: `/pages/files/index?${query}` })
+    },
+    /** 回复里的图片：远程直链直接预览，本机文件回电脑端读字节再预览。 */
+    async previewChatImage(entry) {
+      const path = String(entry?.path || '')
+      if (!path) return
+      if (entry.remote) {
+        try {
+          uni.previewImage({ urls: [path] })
+        } catch {
+          // ignore
+        }
+        return
+      }
+      const workspace = this.sessionWorkspacePath()
+      const relative = toWorkspaceRelative(workspace, path)
+      if (!relative) {
+        uni.showToast({
+          title: t('这个图片不在当前工作区里，手机端只能预览工作区内的图片'),
+          icon: 'none'
+        })
+        return
+      }
+      uni.showLoading({ title: t('正在读取图片…') })
+      try {
+        const result = await readRemoteBytes(request, {
+          workspacePath: workspace,
+          path: relative,
+          maxBytes: IMAGE_PREVIEW_LIMIT,
+          timeout: 60000
+        })
+        if (result.truncated) throw new Error(t('图片超过 12 MB，无法在手机内预览'))
+        const url = imageDataUrl(fileNameOf(relative), result.bytes)
+        uni.hideLoading()
+        uni.previewImage({ urls: [url] })
+      } catch (error) {
+        uni.hideLoading()
+        uni.showToast({
+          title: String(error?.message || t('读取图片失败')),
+          icon: 'none'
+        })
+      }
+    },
+    sessionWorkspacePath() {
+      return String(
+        store.currentSession?.cwd || store.currentSession?.workspacePath || ''
+      )
     },
     async pickImages() {
       if (store.sending || this.running || this.images.length >= 3) return
@@ -2109,12 +2789,15 @@ export default {
         const data = await request('workspaces.list')
         const current = workspacePath
         this.refProjects = (Array.isArray(data?.workspaces) ? data.workspaces : [])
-          .filter((workspace) => workspace && typeof workspace.path === 'string')
+          .filter((workspace) => workspace && typeof workspace.path === 'string' && !workspace.parentPath)
           .filter((workspace) => !sameWorkspacePath(workspace.path, current))
           .map((workspace) => ({
             path: workspace.path,
             name:
               String(workspace.name || '').trim() ||
+              // 电脑端没给名字时先问映射表（与工作区列表同源，应用工作区是中文名），
+              // 最后才退回目录末段。
+              workspaceNameOf(workspace.path) ||
               String(workspace.path).split(/[\\/]/).filter(Boolean).pop() ||
               workspace.path
           }))
@@ -2307,7 +2990,7 @@ export default {
       uni.navigateTo({
         url: `/pages/knowledge/index?sessionId=${encodeURIComponent(sessionId)}&from=chat`,
         events: {
-          // 知识库里点「定位指令」时回到当前会话并滚动到原消息，
+          // 会话记录里点「定位指令」时回到当前会话并滚动到原消息，
           // 不再额外压入一个重复的聊天页。
           focusMessage: (messageId) => {
             if (typeof messageId !== 'string' || !messageId) return
@@ -2930,11 +3613,57 @@ export default {
     onScroll(event) {
       // 聊天列表一开始滚动，就取消还没触发的消息长按。
       this.messagePress?.scroll()
-      const deltaY = Number(event?.detail?.deltaY) || 0
-      if (deltaY < 0) this.nearBottom = false
+      const detail = event?.detail || {}
+      // 既有「上翻后不再被拽回底部」，也有「自己滚回底部后重新跟随」：
+      // 只靠 deltaY<0 会把状态永久钉成 false，只能指望 scrolltolower 恢复。
+      const resolved = resolveFollowState({
+        nearBottom: this.nearBottom,
+        previousTop: this._lastScrollTop,
+        deltaY: detail.deltaY,
+        scrollTop: detail.scrollTop,
+        scrollHeight: detail.scrollHeight,
+        // uni 的 scroll 事件常常不带 clientHeight：用量到的消息区高度补上。
+        clientHeight: this.viewportHeight || detail.clientHeight
+      })
+      this._lastScrollTop = resolved.top
+      if (resolved.nearBottom !== this.nearBottom) this.nearBottom = resolved.nearBottom
+      if (!resolved.needViewport) return
+      // 事件里有 scrollTop/scrollHeight、只缺消息区高度：补量一次就够，量完不用再量。
+      this.measureChatViewport()
+    },
+    /** 量一次消息区高度，补上 scroll 事件里没有的 clientHeight。 */
+    measureChatViewport(force = false) {
+      if (this._viewportPending) return
+      // 视口高度只在键盘弹出/旋转时变：1 秒内不重复量，force 用于生命周期兜底。
+      const now = Date.now()
+      if (!force && now - (this._viewportAt || 0) < 1000) return
+      this._viewportAt = now
+      this._viewportPending = true
+      try {
+        uni
+          .createSelectorQuery()
+          .in(this)
+          .select('.messages')
+          .boundingClientRect((rect) => {
+            this._viewportPending = false
+            const height = Number(rect?.height)
+            if (Number.isFinite(height) && height > 0 && Math.abs(height - this.viewportHeight) > 1) {
+              this.viewportHeight = height
+            }
+          })
+          .exec()
+      } catch {
+        this._viewportPending = false
+      }
     },
     autoScroll(force) {
-      if (!force && !this.nearBottom) return
+      // 打开会话停在很早之前的消息，根因就在这里：scroll-into-view 只在值变化时
+      // 执行一次滚动。首屏第一次到底时正文还没到（页面上只有加载提示），正文随后
+      // 到达却再赋同一个锚点、值没变，于是再也没有滚动，界面停在很上面的位置。
+      // 所以每次到底都换锚点（两个同位置锚点交替，见 lib/chat-scroll.js）。
+      if (!force && !stickToBottom({ nearBottom: this.nearBottom, focusMessageId: store.focusMessageId })) {
+        return
+      }
       // 流式回复时增量很密集，滚动也做节流，避免和文字渲染一起抢占主线程。
       const now = Date.now()
       if (!force && now - (this._scrollAt || 0) < 120) return
@@ -2942,11 +3671,36 @@ export default {
       if (this._scrollTimer) clearTimeout(this._scrollTimer)
       this._scrollTimer = setTimeout(() => {
         this._scrollTimer = null
-        this.scrollTarget = ''
-        this.$nextTick?.(() => {
-          this.scrollTarget = 'chat-bottom'
-        })
+        this.scrollToBottom()
       }, 30)
+      // 正文、markdown 和图片常在滚动之后才把内容撑高：再多滚两次，否则首屏只有
+      // 滚动那一刻已有的高度到底，后面长出来的部分全在视口下方看不见。
+      this.scheduleBottomFollow(force)
+    },
+    scrollToBottom() {
+      this.scrollTarget = nextBottomAnchor(this.scrollTarget)
+    },
+    scheduleBottomFollow(force) {
+      const timers = this._followTimers || (this._followTimers = [])
+      if (force) {
+        // 切换会话、首屏加载完成时清掉上一轮排期，避免旧定时器把视图拽走。
+        for (const timer of timers) clearTimeout(timer)
+        timers.length = 0
+      } else if (timers.length > 0) {
+        // 流式增量很密，补滚排一次就够；反复排队会把时间点一直往后推。
+        return
+      }
+      for (const delay of BOTTOM_FOLLOW_DELAYS) {
+        const timer = setTimeout(() => {
+          const index = timers.indexOf(timer)
+          if (index >= 0) timers.splice(index, 1)
+          if (!stickToBottom({ nearBottom: this.nearBottom, focusMessageId: store.focusMessageId })) {
+            return
+          }
+          this.scrollToBottom()
+        }, delay)
+        timers.push(timer)
+      }
     },
     scrollToFocus(force = false) {
       if (!store.focusMessageId) return
@@ -3295,7 +4049,7 @@ export default {
   gap: 8rpx;
   flex-shrink: 0;
 }
-/* 「更多」：知识、文件收进弹层后，头部只剩这一个入口。
+/* 「更多」：会话记录、文件收进弹层后，头部只剩这一个入口。
    三个点用实心圆绘制，避免「⋯」字形在不同系统字体里基线偏移，
    与暂停/停止胶囊的中点对不齐。 */
 .more-btn {
@@ -3433,7 +4187,7 @@ export default {
 .msg.user {
   align-items: flex-end;
 }
-/* 知识库定位到的消息整行描边，滑动后仍能看出是从哪条记录打开的。 */
+/* 会话记录定位到的消息整行描边，滑动后仍能看出是从哪条记录打开的。 */
 .msg.msg-focused {
   padding: 10rpx;
   border-radius: 18rpx;
@@ -3668,6 +4422,11 @@ export default {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+/* 步数预算与时长同一视觉层级：等宽数字，不抢正文。 */
+.stream-status-budget {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .typing {
   display: flex;
   gap: 6rpx;
@@ -3793,6 +4552,11 @@ export default {
 }
 .attach-btn.disabled {
   opacity: 0.45;
+}
+/* 录音中：用危险色边框提示「再点一下就结束」，不新增尺寸数值。 */
+.attach-btn.recording {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 .schedule-panel .todo-head-actions {
   gap: 18rpx;
@@ -4242,8 +5006,56 @@ export default {
 .plan-item.is-pending .plan-text {
   color: var(--dim);
 }
-/* 最终回答下方的本轮计划快照，默认只看一行入口。 */
-.turn-plan {
+/* 电脑端的分批计划：手机只看进度，下一批由电脑端自己发。 */
+.batch-panel .todo-hint {
+  max-width: 40vw;
+}
+.batch-bar {
+  height: 6rpx;
+  margin: 4rpx 20rpx 8rpx;
+  border-radius: 6rpx;
+  background: var(--bg-soft);
+  overflow: hidden;
+}
+.batch-bar-fill {
+  height: 100%;
+  border-radius: 6rpx;
+  background: var(--accent-soft);
+  transition: width 0.3s ease;
+}
+.batch-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4rpx;
+  min-width: 0;
+}
+.batch-meta {
+  color: var(--dim);
+  font-size: calc(20rpx * var(--font-scale));
+  line-height: 1.5;
+  word-break: break-all;
+}
+.batch-status {
+  flex-shrink: 0;
+  color: var(--dim);
+  font-size: calc(20rpx * var(--font-scale));
+  line-height: 1.5;
+}
+.batch-item.is-active .batch-status {
+  color: var(--ok);
+}
+.batch-item.is-failed .batch-status,
+.batch-item.is-failed .plan-mark {
+  color: var(--warn);
+}
+.batch-foot {
+  padding: 6rpx 20rpx 14rpx;
+  color: var(--dim);
+  font-size: calc(20rpx * var(--font-scale));
+  line-height: 1.5;
+}
+/* 最终回答下方的本轮计划快照，默认只看一行入口。 */.turn-plan {
   display: flex;
   flex-direction: column;
   gap: 10rpx;
@@ -4499,16 +5311,141 @@ export default {
   font-size: calc(20rpx * var(--font-scale));
   color: var(--muted);
 }
+/* 一行：输入框（含内嵌语音开关）+ 发送。三者等高，切语音模式时只换内容不跳版。
+   高度收成一个局部变量：以前输入框写 80rpx、发送按钮走 --btn-h-lg，两处各改各的
+   就会错位；以后调高度只改这一处，输入框、语音键、发送按钮一起变。 */
 .input-row {
+  --input-h: 96rpx;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 14rpx;
 }
+/* 输入框容器：语音开关绝对定位在它右端，所以开关“在输入框里”，不会把框挤窄。 */
+.composer-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  height: var(--input-h, 80rpx);
+}
+/* 语音开关：贴在输入框最右侧、与输入框同高同圆角，只占右端一条。 */
+.voice-toggle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 96rpx;
+  height: var(--input-h, 80rpx);
+  border-radius: 0 18rpx 18rpx 0;
+  background: var(--btn-secondary-bg, var(--bg-soft));
+  color: var(--btn-secondary-fg, var(--muted));
+  font-size: var(--btn-font-sm);
+  line-height: 1;
+  transform-origin: right center;
+  transition: transform 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+.voice-toggle-label {
+  line-height: 1;
+}
+/* 按下的反馈：右侧贴边缩放，手指一落下就有回应，不等切模式完成。 */
+.voice-toggle-press {
+  transform: scale(0.92, 0.9);
+  background: rgba(143, 168, 192, 0.3);
+}
+.voice-toggle.active {
+  color: var(--accent-soft);
+  background: rgba(143, 168, 192, 0.18);
+  box-shadow: 0 0 0 1rpx rgba(143, 168, 192, 0.35);
+}
+/* 录音/识别中：按钮边框呼吸，眼着就能看出「正在用」，不会以为卡住了。 */
+.voice-toggle.recording {
+  animation: voice-breathe 1.5s ease-in-out infinite;
+}
+.voice-toggle.disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+@keyframes voice-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(143, 168, 192, 0);
+  }
+  50% {
+    box-shadow: 0 0 0 6rpx rgba(143, 168, 192, 0.22);
+  }
+}
+/* 按住说话：占满输入框那块，切模式时视觉上只换内容不跳版。 */
+.asr-hold {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--input-h, 80rpx);
+  padding: 0 20rpx;
+  border-radius: 18rpx;
+  background: var(--surface);
+  box-shadow: var(--input-shadow);
+  transition: background 0.16s ease;
+  /* 点「语音」后按住区是就地长出来的，从右侧拢进来一下才看得出“换成了按住区”。 */
+  animation: asr-enter 0.2s ease-out;
+}
+@keyframes asr-enter {
+  from {
+    transform: translateX(18rpx) scale(0.98);
+    opacity: 0.4;
+  }
+  to {
+    transform: translateX(0) scale(1);
+    opacity: 1;
+  }
+}
+/* 有语音开关时按住区右端也要让出开关的位置，提示文字才不会被压住。 */
+.composer-field.with-voice .asr-hold {
+  padding-right: 104rpx;
+}
+.asr-hold.recording {
+  background: rgba(143, 168, 192, 0.18);
+  /* 按下去整个人向内缩一点：手指感受到“已经在录”，不等识别结果也知道命令生效了。 */
+  transform: scale(0.995);
+  animation: asr-breathe 1.4s ease-in-out infinite;
+}
+@keyframes asr-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(143, 168, 192, 0);
+  }
+  50% {
+    box-shadow: 0 0 0 8rpx rgba(143, 168, 192, 0.2);
+  }
+}
+.asr-hold.busy,
+.asr-hold.disabled {
+  opacity: 0.55;
+}
+.asr-hold-label {
+  color: var(--text);
+  font-size: calc(27rpx * var(--font-scale));
+  line-height: 1.5;
+}
+.asr-hold.recording .asr-hold-label {
+  color: var(--accent-soft);
+  font-weight: 600;
+}
+/* 输入框高度固定：长指令在框内滚动，不把消息区与按钮顶出屏幕。 */
 .composer-input {
   flex: 1;
-  min-height: 80rpx;
-  max-height: 420rpx;
-  padding: 18rpx 20rpx;
+  width: 100%;
+  height: var(--input-h, 80rpx);
+  min-height: var(--input-h, 80rpx);
+  max-height: var(--input-h, 80rpx);
+  /* 竖向内边距跟着高度走：96 - 27rpx*1.5 行高 ≈ 26rpx 两侧，单行文字才垂直居中。 */
+  padding: 26rpx 20rpx;
   background: var(--surface);
   border-radius: 18rpx;
   color: var(--text);
@@ -4518,6 +5455,10 @@ export default {
   overflow-y: auto;
   box-shadow: var(--input-shadow);
 }
+/* 有语音开关时给输入框右端留出开关的宽度，文字不会被它压住。 */
+.composer-field.with-voice .composer-input {
+  padding-right: 104rpx;
+}
 .send-btn {
   display: inline-flex;
   align-items: center;
@@ -4525,7 +5466,8 @@ export default {
   box-sizing: border-box;
   margin: 0;
   width: 128rpx;
-  height: var(--btn-h-lg);
+  /* 跟输入框等高；--btn-h-lg 仍是全局兵底 token，其他按钮不受影响。 */
+  height: var(--input-h, var(--btn-h-lg));
   padding: 0;
   border: var(--btn-primary-border, 1rpx solid transparent);
   border-radius: var(--btn-radius);

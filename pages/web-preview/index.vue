@@ -10,6 +10,15 @@
       <text class="preview-fallback-title">{{ t('没有可预览的地址') }}</text>
       <text class="preview-fallback-hint">{{ t('回到上一页重新点一次链接。') }}</text>
     </view>
+    <!--
+      右上角叉号：App 端由原生标题栏按钮提供（pages.json 的 titleNView.buttons，
+      因为 web-view 会铺满内容区，页面里画的按钮点不到），这里只管 H5。
+    -->
+    <!-- #ifdef H5 -->
+    <view class="preview-close" @click="back">
+      <text class="preview-close-glyph">✕</text>
+    </view>
+    <!-- #endif -->
   </view>
 </template>
 
@@ -73,6 +82,13 @@ export default {
       }
       uni.reLaunch({ url: '/pages/sessions/index' })
     }
+  },
+  /**
+   * 原生标题栏右上角的 ✕（pages.json 里 web-preview 的 titleNView.buttons）。
+   * 与左上角返回箭头等价：都走 navigateBack 回到打开预览的那一页。
+   */
+  onNavigationBarButtonTap() {
+    this.back()
   }
 }
 
@@ -114,5 +130,25 @@ function decodeParam(value) {
 .preview-fallback-hint {
   color: var(--muted);
   font-size: calc(22rpx * var(--font-scale));
+}
+/* H5 端的右上角叉号：App 端用原生标题栏按钮，这段不参与编译。 */
+.preview-close {
+  position: fixed;
+  /* H5 页面顶部有 44px 的导航栏，叉号要压在它下面。 */
+  top: 52px;
+  right: 10px;
+  z-index: 999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 16px;
+  background: rgba(0, 0, 0, 0.55);
+}
+.preview-close-glyph {
+  color: #ffffff;
+  font-size: calc(16px * var(--font-scale));
+  line-height: 1;
 }
 </style>

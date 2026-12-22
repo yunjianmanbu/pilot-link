@@ -178,7 +178,7 @@ test('跳过内部续跑指令，保留还没有回复的指令', () => {
   assert.equal(pairs[0].replyCount, 0)
 })
 
-test('知识库搜索同时匹配指令和回复', () => {
+test('会话记录搜索同时匹配指令和回复', () => {
   const pairs = buildKnowledgePairs([
     textMessage('u1', 'user', '把部署脚本改成静默模式'),
     textMessage('a1', 'assistant', '已经修改 deploy.ps1'),
@@ -196,7 +196,7 @@ test('知识库搜索同时匹配指令和回复', () => {
   assert.equal(filterKnowledgePairs(pairs, '').length, 2)
 })
 
-test('知识库按 Markdown 渲染节点，搜索命中标在节点里', () => {
+test('会话记录按 Markdown 渲染节点，搜索命中标在节点里', () => {
   const nodes = renderMarkdown('## 修复完成\n\n- 修改了 **deploy.ps1**\n- 新增 `--quiet`')
   assert.equal(nodes[0].name, 'h2')
   const source = JSON.stringify(nodes)
@@ -218,7 +218,7 @@ test('知识库按 Markdown 渲染节点，搜索命中标在节点里', () => {
   )
 })
 
-test('知识库展示按时间倒序，轮次编号保持原始时间顺序', () => {
+test('会话记录展示按时间倒序，轮次编号保持原始时间顺序', () => {
   const pairs = [
     { key: 'a', index: 1, instructionAt: '2026-01-01T08:00:00.000Z', instruction: '第一轮' },
     { key: 'b', index: 2, instructionAt: '2026-01-02T08:00:00.000Z', instruction: '第二轮' },

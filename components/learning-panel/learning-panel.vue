@@ -245,7 +245,8 @@ import {
   init,
   loadLearningState,
   saveLearningSettings,
-  store
+  store,
+  workspaceNameOf
 } from '../../store/index.js'
 
 function baseName(path) {
@@ -312,20 +313,21 @@ export default {
       const seen = new Map()
       for (const session of store.sessions) {
         if (!session?.workspacePath) continue
-        const path = session.workspacePath
-        if (!seen.has(path)) seen.set(path, session.workspaceName || baseName(path))
+        // 任务目录（TASK-*）归到主工作区，不单独成为一个工作区选项。
+        const path = session.parentWorkspacePath || session.workspacePath
+        if (!seen.has(path)) seen.set(path, session.workspaceName || workspaceNameOf(path) || baseName(path))
       }
       for (const path of store.roots || []) {
-        if (path && !seen.has(path)) seen.set(path, baseName(path))
+        if (path && !seen.has(path)) seen.set(path, workspaceNameOf(path) || baseName(path))
       }
       if (this.workspacePath && !seen.has(this.workspacePath)) {
-        seen.set(this.workspacePath, baseName(this.workspacePath))
+        seen.set(this.workspacePath, workspaceNameOf(this.workspacePath) || baseName(this.workspacePath))
       }
       return [...seen].map(([path, name]) => ({ path, name }))
     },
     workspaceName() {
       const found = this.workspaceOptions.find((item) => item.path === this.workspacePath)
-      return found?.name || baseName(this.workspacePath)
+      return found?.name || workspaceNameOf(this.workspacePath) || baseName(this.workspacePath)
     },
     workspaceLabel() {
       return this.workspaceName || t('尚未打开工作区')

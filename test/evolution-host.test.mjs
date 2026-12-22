@@ -20,11 +20,12 @@ const settings = read('pages/settings/index.vue')
 const evolution = read('pages/evolution/index.vue')
 const store = read('store/index.js')
 
-test('会话页顶栏的「进化」按钮受 evolutionHost 控制', () => {
+test('首页加号里的「进化」入口受 evolutionHost 控制', () => {
+  // 进化不再占顶栏一格，2026-12 起收进右下角加号；控制它的仍是同一个能力位。
   assert.match(
     sessions,
-    /<text v-if="evolutionHost" class="action" @click="openEvolution">/,
-    '顶栏「进化」入口没有按 evolutionHost 隐藏',
+    /<view v-if="evolutionHost" class="fab-item" @click="pickEvolution">/,
+    '加号菜单里的「进化」入口没有按 evolutionHost 隐藏',
   )
   assert.ok(
     sessions.includes('evolutionHostAvailable,'),

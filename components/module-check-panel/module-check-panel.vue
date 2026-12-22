@@ -306,7 +306,8 @@ import {
   runModuleCheck,
   saveModuleCheckSettings,
   selectSession,
-  store
+  store,
+  workspaceNameOf
 } from '../../store/index.js'
 
 const INTERVAL_CHOICES = [6, 12, 24, 72, 168]
@@ -412,6 +413,10 @@ export default {
           store.roots?.[0] ||
           ''
       ).replace(/[\\/]+$/, '')
+      // 电脑端侧栏的名字优先（应用工作区是应用中文名），目录末段只是兜底：
+      // 否则同一个工作区在电脑上叫「患者登记」、在这里叫 patient-intake。
+      const named = workspaceNameOf(path)
+      if (named) return named
       const parts = path.split(/[\\/]/).filter(Boolean)
       return parts[parts.length - 1] || ''
     },

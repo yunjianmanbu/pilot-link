@@ -86,8 +86,15 @@ test('store 的会话动作分别走电脑端对应方法', () => {
     store.indexOf('export async function deleteSession'),
     store.indexOf('\nexport async function retrySession')
   )
-  assert.ok(deleteBody.includes('resetStream()'), '删除当前会话后没有复位运行态')
-  assert.ok(deleteBody.includes('store.todos = []'), '删除当前会话后没有清空待办')
+  // 复位逻辑现在抽成了 forgetSessionLocally：单条删除和批量清空共用一份，
+  // 两处各写一遍很容易只改一处。
+  const forgetBody = store.slice(
+    store.indexOf('function forgetSessionLocally'),
+    store.indexOf('export async function deleteSession')
+  )
+  assert.ok(deleteBody.includes('forgetSessionLocally('), '删除会话后没有复位本地状态')
+  assert.ok(forgetBody.includes('resetStream()'), '删除当前会话后没有复位运行态')
+  assert.ok(forgetBody.includes('store.todos = []'), '删除当前会话后没有清空待办')
 })
 
 test('每条指令和回复都显示发送时间', () => {
@@ -95,9 +102,9 @@ test('每条指令和回复都显示发送时间', () => {
   assert.ok(chat.includes('const showsTime ='), '没有区分指令、回复与工具结果')
   assert.ok(chat.includes('item.timeLabel || item.copyText'), '时间行没有和消息操作一起渲染')
   assert.ok(chat.includes('class="msg-time"'), '缺少消息时间样式')
-  assert.ok(knowledge.includes('replyTime: messageTime(pair.replyAt)'), '知识库回复没有时间')
-  assert.ok(knowledge.includes('pair.replyTime'), '知识库没有显示回复时间')
-  assert.ok(knowledge.includes('time: messageTime(pair.instructionAt)'), '知识库指令没有显示具体时间')
+  assert.ok(knowledge.includes('replyTime: messageTime(pair.replyAt)'), '会话记录回复没有时间')
+  assert.ok(knowledge.includes('pair.replyTime'), '会话记录没有显示回复时间')
+  assert.ok(knowledge.includes('time: messageTime(pair.instructionAt)'), '会话记录指令没有显示具体时间')
 
   const now = new Date(2026, 10, 16, 15, 0).getTime()
   assert.equal(messageTime(new Date(2026, 10, 16, 14, 5).toISOString(), now), '14:05')
@@ -191,12 +198,14 @@ test('对话页失败横幅可重试，评审报告和消息编辑都有入口',
   assert.ok(chat.includes('deleteMessage(sessionId, target.id)'), '删除指令没有接到 store')
   const view = readChatView()
   assert.ok(view.includes('onDeleteMessage'), '桌面端没有接口删除指令')
+  // 桌面端视图拆成 components/chat 之后，删除门槛从「只允许删最后一条未回复
+  // 指令」变成「运行中、控制消息不可删」；这里断言现在的真实门槛，不断言旧实现细节。
   assert.ok(
-    view.includes('transcript[transcript.length - 1]?.id'),
-    '桌面端没有限制只删除最后一条未回复指令'
+    view.includes('canDelete={!running && !message.control}'),
+    '桌面端没有限制删除指令的条件'
   )
   assert.ok(
-    view.includes('window.confirm(t("删除这条还没有回复的指令？"))'),
+    readClient('src/renderer/src/App.tsx')?.includes('<DeleteInstructionDialog') ?? false,
     '桌面端删除指令没有确认'
   )
   assert.ok(chat.includes("t('评审报告')"), '缺少评审报告卡片')
@@ -247,7 +256,7 @@ test('回退点、变更审阅、记忆三个手机通道都已接线', { skip: 
   assert.ok(chat.includes('askRemoveMemory'), '记忆删除没有确认')
 })
 
-test('知识页支持本会话、本项目、全部三档范围', () => {
+test('会话记录页支持本会话、本项目、全部三档范围', () => {
   assert.ok(/t\((["'])本会话\1\)/.test(knowledge), '缺少本会话范围')
   assert.ok(/t\((["'])本项目\1\)/.test(knowledge), '缺少本项目范围')
   assert.ok(/t\((["'])全部\1\)/.test(knowledge), '缺少全部工作区范围')
@@ -369,9 +378,9 @@ test('新增的中英文文案齐全', () => {
     '评审报告',
     '正确性',
     '重新生成',
-    '搜索知识库',
-    '项目知识库',
-    '全部知识库',
+    '搜索会话记录',
+    '项目会话记录',
+    '全部会话记录',
     '会话文件',
     '工作区文件',
     '安全与能力',

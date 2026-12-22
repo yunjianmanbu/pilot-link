@@ -9,6 +9,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import {
+  SHARE_POSTER,
   SHARE_TEXT_LIMIT,
   canShareWithSystem,
   clipShareText,
@@ -16,6 +17,7 @@ import {
   looksLikeMissingModule,
   normalizeShareText,
   resetShareModuleState,
+  shareImage,
   shareText,
   shareTimeLabel
 } from '../lib/share.js'
@@ -193,7 +195,91 @@ test('任务会话不再提供分享入口，应用分享只保留在设置页',
   const settings = fs.readFileSync(path.join(root, 'pages', 'settings', 'index.vue'), 'utf8')
   assert.match(settings, /from '\.\.\/\.\.\/lib\/share\.js'/)
   assert.match(settings, /async shareApp\(/)
+  // 分享出去的是带二维码的海报图，纯文本只是图片发不出去时的兜底。
+  assert.match(settings, /shareImage\(SHARE_POSTER\.tall\)/)
 })
+
+test('海报随包发布：static/share 下两张图真实存在且是 PNG', () => {
+  for (const [key, rel] of Object.entries(SHARE_POSTER)) {
+    const file = path.join(root, rel.replace(/^\//, ''))
+    assert.ok(fs.existsSync(file), `缺海报 ${key}：${rel}`)
+    const buf = fs.readFileSync(file)
+    // PNG magic + IHDR 里的宽高：竖版 1080×1440，方形 1080×1080。
+    assert.equal(buf.subarray(1, 4).toString('ascii'), 'PNG')
+    const width = buf.readUInt32BE(16)
+    const height = buf.readUInt32BE(20)
+    assert.equal(width, 1080, `${key} 宽度`)
+    assert.equal(height, key === 'tall' ? 1440 : 1080, `${key} 高度`)
+    assert.ok(buf.length > 100 * 1024, `${key} 体积过小，可能是占位图`)
+  }
+})
+
+test('shareImage 把海报交给系统分享面板，并传图片类型与真实文件路径', async () => {
+  resetShareModuleState()
+  const seen = []
+  const result = await shareImage(SHARE_POSTER.tall, {
+    api: {
+      plus: {
+        io: { convertLocalFileURL: (rel) => `file:///app/www${rel}` },
+        share: {
+          sendWithSystem(payload) {
+            seen.push(payload)
+            payload.success()
+          }
+        }
+      }
+    }
+  })
+  assert.deepEqual(result, { ok: true, saved: false, reason: 'shared' })
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].type, 'image')
+  assert.deepEqual(seen[0].pictures, ['file:///app/www/static/share/poster-3x4.png'])
+})
+
+test('没有图片分享能力时存进相册，并如实回报 saved', async () => {
+  resetShareModuleState()
+  const saved = []
+  const result = await shareImage(SHARE_POSTER.square, {
+    api: {
+      plus: {
+        io: { convertLocalFileURL: (rel) => `file:///app/www${rel}` },
+        gallery: {
+          save(path, ok) {
+            saved.push(path)
+            ok()
+          }
+        }
+      }
+    }
+  })
+  assert.deepEqual(result, { ok: false, saved: true, reason: 'saved' })
+  assert.deepEqual(saved, ['file:///app/www/static/share/poster-1x1.png'])
+})
+
+test('用户取消图片分享时不提示失败，也不去写相册', async () => {
+  resetShareModuleState()
+  let albumCalled = false
+  const result = await shareImage(SHARE_POSTER.tall, {
+    api: {
+      plus: {
+        share: {
+          sendWithSystem(payload) {
+            payload.fail({ errMsg: 'share cancelled' })
+          }
+        },
+        gallery: {
+          save() {
+            albumCalled = true
+          }
+        }
+      }
+    }
+  })
+  assert.equal(result.reason, 'cancelled')
+  assert.equal(result.saved, false)
+  assert.equal(albumCalled, false)
+})
+
 
 test('基座缺 Share 模块时当成不支持，不抛错也不落到 uni 包装', async () => {  let uniCalled = false
   const result = await shareText('内容', {
@@ -312,7 +398,7 @@ test('打包清单带 Share 模块，头部把次要入口收进更多气泡', (
   const end = chat.indexOf('<view v-if="bannerText"', start)
   assert.ok(start >= 0 && end > start, '找不到聊天页头部')
   const topbar = chat.slice(start, end)
-  assert.ok(!/files-btn/.test(topbar), '头部还塞着分享/知识/文件三个 chip')
+  assert.ok(!/files-btn/.test(topbar), '头部还塞着分享/会话/文件三个 chip')
   assert.match(topbar, /class="more-btn"/)
   // 三个点必须用实心圆排版，不能再用字体里的「⋯」：不同系统的字形基线
   // 不一致，和暂停/停止胶囊的中点对不齐。

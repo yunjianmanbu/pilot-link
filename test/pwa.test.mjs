@@ -513,3 +513,94 @@ test('prepare-app-web.mjs 注入预缓存清单，并改掉 index.html 的绝对
     rmSync(work, { recursive: true, force: true })
   }
 })
+
+/**
+ * 扫码配对的实际故障：二维码指向 `<origin>/app/#p=<载荷>`，而 uni-app 是 hash 路由
+ * （manifest.json `router.mode=hash`），框架把 `p=…` 当成一个叫这个名字的页面，
+ * 匹配不到路由 → `<uni-app>` 里一个页面都不挂，手机上看到的就是「扫了码，H5 没加载出来」。
+ * 首屏自愈块必须在框架启动前把地址改写成 `#/pages/pair/index?p=…`。
+ */
+test('扫码配对链接在框架启动前改写成 hash 路由，不再白屏', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { spawnSync } = await import('node:child_process')
+
+  const work = mkdtempSync(join(tmpdir(), 'pilot-app-web-pair-'))
+  const webDir = join(work, 'web')
+  mkdirSync(join(webDir, 'assets'), { recursive: true })
+  mkdirSync(join(webDir, 'static', 'icons'), { recursive: true })
+  for (const name of ['192.png', '512.png', 'maskable-512.png']) {
+    writeFileSync(join(webDir, 'static', 'icons', name), readFileSync(join(ROOT, 'static', 'icons', name)))
+  }
+  writeFileSync(join(webDir, 'assets', 'index-abc123.js'), 'console.log(1)')
+  writeFileSync(
+    join(webDir, 'index.html'),
+    '<html><head><meta charset="utf-8" />' +
+      '<link rel="manifest" href="./manifest.webmanifest" />' +
+      '<meta name="theme-color" content="#000" />' +
+      '<script src="/assets/index-abc123.js"></script>' +
+      '</head><body><div id="app"></div></body></html>'
+  )
+
+  try {
+    const run = spawnSync(process.execPath, [join(SCRIPT_DIR, 'prepare-app-web.mjs'), '--dir', webDir], {
+      encoding: 'utf8'
+    })
+    assert.equal(run.status, 0, run.stdout)
+    const html = readFileSync(join(webDir, 'index.html'), 'utf8')
+    const guard = /<script>([\s\S]*?)<\/script>/.exec(html)
+    assert.ok(guard, '没找到首屏自愈脚本')
+
+    /** 在 mock 的浏览器里真跑一遍自愈块，返回它改写后的地址。 */
+    const runGuard = (hash) => {
+      const written = []
+      const handlers = []
+      const win = {
+        location: {
+          hash,
+          pathname: '/app/',
+          search: '',
+          href: 'https://pilot.medpilot.cc/app/',
+          /* hashchange 分支用 replace 真的换地址，同样记下来。 */
+          replace: (url) => written.push(url)
+        },
+        history: { replaceState: (state, title, url) => written.push(url) },
+        addEventListener: (name, fn) => {
+          if (name === 'hashchange') handlers.push(fn)
+        },
+        setTimeout() { return 0 },
+        navigator: { serviceWorker: null, onLine: true }
+      }
+      vm.runInNewContext(guard[1], {
+        window: win,
+        document: {
+          querySelector: () => null,
+          getElementById: () => null,
+          addEventListener() {},
+          readyState: 'loading',
+          body: null
+        }
+      })
+      /* 模拟「文档没重载、只有 hash 变了」：手机在同一标签里再扫一次码。 */
+      return {
+        written,
+        fireHashChange(next) {
+          win.location.hash = next
+          for (const fn of handlers) fn()
+        }
+      }
+    }
+
+    assert.deepEqual(runGuard('#p=ABC123').written, ['/app/#/pages/pair/index?p=ABC123'])
+    assert.deepEqual(runGuard('#/pages/pair/index?p=ABC123').written, [], '已经是路由形式就别再动')
+    assert.deepEqual(runGuard('').written, [], '没有载荷时不能改地址')
+    /* uni 会先把裸 #p= 规范化成 #/p=；这种形态也得归一到配对页。 */
+    assert.deepEqual(runGuard('#/p=ABC123').written, ['/app/#/pages/pair/index?p=ABC123'])
+    /* 同一标签里再扫一次码：文档不重载，只有 hash 变了，要真的换过去。 */
+    const second = runGuard('#/pages/sessions/index')
+    second.fireHashChange('#p=SECOND')
+    assert.deepEqual(second.written, ['/app/#/pages/pair/index?p=SECOND'])
+  } finally {
+    rmSync(work, { recursive: true, force: true })
+  }
+})

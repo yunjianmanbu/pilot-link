@@ -9,9 +9,11 @@
     </view>
 
     <view v-else class="tasks-page">
-      <view class="tasks-nav">
+      <view class="page-topbar tasks-nav">
         <text class="tasks-nav-back" @click="back">‹ {{ t('返回') }}</text>
-        <text class="tasks-nav-title">{{ t('全部任务') }}</text>
+        <view class="page-topbar-titles">
+          <text class="page-topbar-title">{{ t('全部任务') }}</text>
+        </view>
         <text class="tasks-nav-action" @click="reload">{{ t('刷新') }}</text>
       </view>
 
@@ -26,15 +28,15 @@
       </view>
 
       <scroll-view scroll-y class="tasks-list" :show-scrollbar="false">
-        <view v-if="loading" class="tasks-empty">
-          <text class="tasks-empty-text">
+        <view v-if="loading" class="page-empty">
+          <text class="page-empty-title">
             {{ retrying ? t('正在重新读取定时任务…') : t('正在读取定时任务…') }}
           </text>
         </view>
 
-        <view v-else-if="offline && !groups.length" class="tasks-empty">
-          <text class="tasks-empty-text">{{ t('手机和电脑没连上，暂时读不到定时任务') }}</text>
-          <text class="tasks-empty-hint">
+        <view v-else-if="offline && !groups.length" class="page-empty">
+          <text class="page-empty-title">{{ t('手机和电脑没连上，暂时读不到定时任务') }}</text>
+          <text class="page-empty-hint">
             {{ t('先确认手机和电脑都能上网；不在同一网络时，电脑端需要填中继地址才能连。') }}
           </text>
           <view class="tasks-actions">
@@ -43,25 +45,25 @@
           </view>
         </view>
 
-        <view v-else-if="busy && !groups.length" class="tasks-empty">
-          <text class="tasks-empty-text">{{ t('电脑端同时在处理别的读取，这次没取到定时任务') }}</text>
-          <text class="tasks-empty-hint">{{ t('点「重新读取」再取一次就行。') }}</text>
+        <view v-else-if="busy && !groups.length" class="page-empty">
+          <text class="page-empty-title">{{ t('电脑端同时在处理别的读取，这次没取到定时任务') }}</text>
+          <text class="page-empty-hint">{{ t('点「重新读取」再取一次就行。') }}</text>
           <view class="tasks-actions">
             <text class="tasks-action" @click="reload">{{ t('重新读取') }}</text>
           </view>
         </view>
 
-        <view v-else-if="failed && !groups.length" class="tasks-empty">
-          <text class="tasks-empty-text">{{ t('电脑端暂时没返回定时任务，稍后再点一次') }}</text>
-          <text class="tasks-empty-hint">{{ t('如果一直这样，先点「重新连接」把链路重建一次。') }}</text>
+        <view v-else-if="failed && !groups.length" class="page-empty">
+          <text class="page-empty-title">{{ t('电脑端暂时没返回定时任务，稍后再点一次') }}</text>
+          <text class="page-empty-hint">{{ t('如果一直这样，先点「重新连接」把链路重建一次。') }}</text>
           <view class="tasks-actions">
             <text class="tasks-action" @click="reconnect">{{ t('重新连接') }}</text>
             <text class="tasks-action" @click="reload">{{ t('重新读取') }}</text>
           </view>
         </view>
 
-        <view v-else-if="!groups.length" class="tasks-empty">
-          <text class="tasks-empty-text">{{ t('还没有定时任务') }}</text>
+        <view v-else-if="!groups.length" class="page-empty">
+          <text class="page-empty-title">{{ t('还没有定时任务') }}</text>
           <view class="tasks-actions">
             <text class="tasks-action" @click="reload">{{ t('重新读取') }}</text>
           </view>
@@ -99,7 +101,7 @@
 
         <!-- 有内容但这次没读到时也给一行回执，别让人以为看到的是最新结果。 -->
         <view v-if="groups.length && failed" class="tasks-foot" @click="reload">
-          <text class="tasks-empty-hint">{{ t('这次没读到，下面是上次读到的结果；点这里再读一次') }}</text>
+          <text class="tasks-foot-hint">{{ t('这次没读到，下面是上次读到的结果；点这里再读一次') }}</text>
         </view>
       </scroll-view>
     </view>
@@ -124,7 +126,8 @@ import {
   onAppShow,
   reconnect,
   selectSession,
-  store
+  store,
+  workspaceNameOf
 } from '../../store/index.js'
 
 export default {
@@ -152,7 +155,8 @@ export default {
         ...group,
         // 会话已被删掉时，标题说清楚为什么点不进去。
         title: group.missing ? t('会话已删除') : group.title,
-        project: group.missing ? '' : group.project
+        // 项目名统一用电脑端侧栏上的名字，与电脑端保持一致。
+        project: group.missing ? '' : workspaceNameOf(group.workspacePath) || group.project
       }))
     },
     diagText() {
@@ -323,24 +327,16 @@ export default {
   padding-top: var(--status-bar-height);
   box-sizing: border-box;
 }
+/* 页头骨架来自 App.vue 的 .page-topbar，这里只留本页的内边距。 */
 .tasks-nav {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16rpx;
   padding: 18rpx 26rpx 12rpx;
-  flex: none;
 }
 .tasks-nav-back,
 .tasks-nav-action {
   color: var(--accent-soft);
   font-size: calc(26rpx * var(--font-scale));
   padding: 10rpx 6rpx;
-}
-.tasks-nav-title {
-  color: var(--text-strong);
-  font-size: calc(32rpx * var(--font-scale));
-  font-weight: 650;
+  flex-shrink: 0;
 }
 .tasks-meta {
   display: flex;
@@ -361,19 +357,7 @@ export default {
   padding: 0 24rpx calc(env(safe-area-inset-bottom) + 30rpx);
   box-sizing: border-box;
 }
-.tasks-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 14rpx;
-  padding: 60rpx 20rpx;
-}
-.tasks-empty-text {
-  color: var(--text);
-  font-size: calc(27rpx * var(--font-scale));
-  line-height: 1.5;
-}
-.tasks-empty-hint {
+.tasks-foot-hint {
   color: var(--muted);
   font-size: calc(23rpx * var(--font-scale));
   line-height: 1.5;

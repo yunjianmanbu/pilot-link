@@ -134,11 +134,13 @@ test('强调色上的文字使用 accent-ink，不写死白色', () => {
   assert.doesNotMatch(appVue, /\.btn\.primary\s*\{[^}]*color:\s*#fff/i)
 })
 
-test('pages.json 的窗口底色跟随深色主题', () => {
+test('pages.json 的窗口底色跟随默认主题（dream）', () => {
   const matches = pagesJson.match(/"backgroundColor(?:Top|Bottom)?"\s*:\s*"([^"]+)"/g) || []
   assert.ok(matches.length > 0, 'pages.json 里没有 backgroundColor')
+  // 默认主题是 dream，窗口回弹露出的底色就是它的 --bg。
+  const dreamDark = variables(blockOf(appVue, '\n.accent-dream {'))
   for (const entry of matches) {
-    assert.match(entry, new RegExp(appDark['--bg'], 'i'))
+    assert.match(entry, new RegExp(dreamDark['--bg'], 'i'))
   }
 })
 
@@ -273,6 +275,7 @@ function colorDistance(a, b) {
 
 test('每套主题的底色层级正确', () => {
   for (const name of [
+    'dream',
     'pine',
     'indigo',
     'clay',
@@ -338,6 +341,7 @@ test('每套主题的底色层级正确', () => {
 
 test('每套主题的强调色与按钮文字保持可读对比度', () => {
   for (const name of [
+    'dream',
     'pine',
     'indigo',
     'clay',

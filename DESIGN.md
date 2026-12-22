@@ -7,7 +7,7 @@
 ## 1. 设计原则
 
 1. **一眼看出主次**：一个操作区最多一个主按钮；其余用次按钮、文字按钮或胶囊标签。
-2. **状态色不跟主题色走**：知识、文件、暂停、停止、继续、评审保持稳定语义色，
+2. **状态色不跟主题色走**：会话记录、文件、暂停、停止、继续、评审保持稳定语义色，
    换主题或换按钮方案时仍然可辨认。
 3. **危险操作必须显式**：删除、解除配对、回滚使用危险色；不可逆操作必须二次确认。
 4. **同一档位只用一个尺寸**：高度、圆角、字号全部来自 token，页面不写死。
@@ -63,7 +63,7 @@
 | 危险 | `--stop` / `--stop-soft` / `--stop-line` | 删除、解除、回滚 |
 | 暂停 | `--pause` / `--pause-soft` | 暂停任务 |
 | 继续 | `--resume` / `--resume-soft` | 恢复任务 |
-| 知识 | `--knowledge` / `--knowledge-soft` | 知识库入口 |
+| 会话记录 | `--knowledge` / `--knowledge-soft` | 会话记录入口 |
 | 文件 | `--file` / `--file-soft` | 文件入口 |
 | 评审 | `--review` / `--review-soft` | 评审相关 |
 
@@ -98,7 +98,7 @@
 ### 3.5 胶囊标签 `.chip`
 
 - 高度 `--btn-h-xs`，胶囊圆角，字号 `--btn-font-sm`。
-- 用于知识、文件、暂停、停止、继续、消息复制、设备行操作。
+- 用于会话记录、文件、暂停、停止、继续、消息复制、设备行操作。
 - 语义色只改文字与底色，不改尺寸；禁止在页面里另写 padding / 高度。
 
 ### 3.6 文字按钮 `.text-btn`
@@ -135,13 +135,15 @@
 
 ## 5. 配色方案
 
-### 5.1 主题配色（12 套）
+### 5.1 主题配色（13 套）
 
-`graphite` 黑白（默认）、`pine` 松柏、`indigo` 靛蓝、`clay` 陶土、
-`ocean` 海蓝、`moss` 苔绿、`plum` 梅紫、`rose` 玫瑰、`sand` 沙岩、
-`orange` 橘子海、`celadon` 青瓷、`claude` 暖白。
+`dream` 深灰蓝（默认，与 Dream 桌面客户端同色）、`graphite` 黑白、
+`pine` 松柏、`indigo` 靛蓝、`clay` 陶土、`ocean` 海蓝、`moss` 苔绿、
+`plum` 梅紫、`rose` 玫瑰、`sand` 沙岩、`orange` 橘子海、`celadon` 青瓷、
+`claude` 暖白。
 
-- `graphite` 保持纯黑白；其余每套同时替换强调色，并给页面、卡片、输入框、
+- `dream` 用深灰蓝画布（`--bg #191c22`）配 mint 强调色（`#5fe2dc`），
+  与 Dream 桌面客户端同一套令牌；`graphite` 保持纯黑白；其余每套同时替换强调色，并给页面、卡片、输入框、
   边框和系统栏铺一层低饱和的同色系底色。
 - 暖白是暖色基准：米白/暖灰底色配陶橙强调色，其它主题沿用同一层级规则。
 - 每套都有深色与浅色两版，深色把强调色混入黑色、浅色混入白色；文字颜色使用
@@ -162,18 +164,18 @@
 | `soft` 柔和填充 | 强调色浅底 + 强调色字 | 浅表面填充 | 浅危险底 | 久看不刺眼 |
 | `outline` 分层填充 | 最深表面填充 | 深一档表面填充 | 浅危险底 | 信息密集、弱干扰 |
 
-- 主题配色 × 按钮方案 = 44 种组合。
+- 主题配色 × 按钮方案 = 52 种组合（13 套 × 4 套）。
 - 卡片与按钮不画边线，层级一律用底色差表达：页面 < 卡片 < 次级面 < 最深面；
   状态色只保留在文字、图标和浅色底上。
-- 状态色（知识/文件/暂停/停止/继续/评审）不随按钮方案改变。
-- 默认推荐：`graphite` + `accent`；长时间阅读推荐 `claude` + `soft`；
+- 状态色（会话记录/文件/暂停/停止/继续/评审）不随按钮方案改变。
+- 默认推荐：`dream` + `accent`；长时间阅读推荐 `claude` + `soft`；
   工具型用户推荐 `orange` + `mono`；密集列表推荐 `graphite` + `outline`。
 
 ## 6. 页面按钮清单
 
 ### 聊天页 `pages/chat`
 
-- 顶栏：返回、知识 `.chip`、文件 `.chip`、暂停 `.chip`、停止 `.chip`、继续 `.chip`。
+- 顶栏：返回、暂停 `.chip`、停止 `.chip`、继续 `.chip`，会话记录与文件收在「更多」弹层。
 - 消息：复制/选择复制 `.chip`；工具文件“预览”文字按钮。
 - 权限：拒绝/本次允许 `.btn.ghost` 胶囊、允许 `.btn.primary` 胶囊。
 - 输入区：OCR `.btn` 次按钮、附件 `.btn` 次按钮、发送 `.btn.primary`。
@@ -189,7 +191,7 @@
 - 工作区浏览：“使用”使用柔和按钮。
 - 设备选择：取消使用次按钮，添加电脑使用主按钮。
 - 排队：行内 `排队N` 徽标（`--pause`）与运行中徽标同时显示；列表上方汇总条只在有排队时出现，点一下切到「进行中」筛选。
-- 行内快捷入口：`文件` `.chip`（`--file`）、`知识` `.chip`（`--knowledge`），点击直达该会话的文件页 / 知识库，不切换当前会话。
+- 行内快捷入口：`文件` `.chip`（`--file`）、`会话` `.chip`（`--knowledge`），点击直达该会话的文件页 / 会话记录，不切换当前会话。
 
 ### 设置页 `pages/settings`
 
@@ -225,7 +227,7 @@
 - 打开文档：主按钮；在浏览器打开：次按钮。
 - 错误重试使用文字按钮。
 
-### 文件/知识列表 `pages/files`、`pages/knowledge`
+### 文件/会话记录列表 `pages/files`、`pages/knowledge`
 
 - 重试、原会话、返回使用文字按钮或胶囊，不新增主按钮。
 
@@ -250,5 +252,28 @@
 2. 新增密集标签使用 `.chip`；新增列表文字操作使用 `.text-btn`。
 3. 不允许在页面 CSS 里写新的按钮高度、圆角、主色或阴影；必须引用 token。
 4. 页面根节点必须带 `btn-scheme-<store.buttonScheme>`，否则按钮方案不生效。
-5. 主题色与按钮方案都要持久化；默认值分别为 `graphite` 与 `accent`。
+5. 主题色与按钮方案都要持久化；默认值分别为 `dream` 与 `accent`。
 6. `test/button-system.test.mjs` 会检查 token、方案、页面根节点与禁用原生实现。
+
+## 9. 页面骨架
+
+页面版式也不各写一套。`pages/` 下每一页按下面五段组织，能从 `App.vue` 取的类就不要在页面里重写（公共类定义在 `App.vue` 的 `.page` 之后，行号以文件为准）。
+
+| 段 | 公共类（`App.vue`） | 用途 |
+| --- | --- | --- |
+| 页头 | `.page-topbar` + `.page-topbar-titles` / `.page-topbar-title` / `.page-topbar-subtitle` | 返回 + 标题（+ 副标题）+ 右侧动作 |
+| 筛选行 | 暂无公共类，沿用页面私有（如 `pages/knowledge` 的 `.kn-scopes`） | 页签 / 分段切换，等第二个页面出现再收 |
+| 搜索 | `.page-search` + `.page-search-icon` / `.page-search-input` / `.page-search-placeholder` / `.page-search-clear` | 高 82rpx 的搜索框 |
+| 提示条 | `.page-notice`（+ `.page-notice-text`）、`.page-notice.is-error` | 离线 / 暂停提示、错误条 |
+| 空态 | `.page-empty` + `.page-empty-title` / `.page-empty-hint` | 无数据、加载中、搜索无结果 |
+
+规则：
+
+1. 页头只取 `.page-topbar` 的排版（flex、12rpx 间隔、`flex-shrink: 0`）；页面自己有留白时补一个私有类只写 `padding`（例：`pages/knowledge` 的 `.kn-topbar`）。
+2. 错误条叫 `.page-notice.is-error`，**不叫 `.page-error`**：`pages/tasks/index.vue` 的「渲染失败兑底页」已经占用 `.page-error*`，两套东西不要混。
+3. 空态统一成卡片式：30rpx 上外边距、44rpx/30rpx 内边距、18rpx 圆角、`--surface` 底、居中标题与说明。空态里的动作按钮仍按第 3 节取 `.btn` / `.chip`。
+4. 数值只在 `App.vue` 的页面骨架块里写一次；页面 CSS 里不得再写这些公共类的同名定义（差异覆盖除外）。
+5. 字号一律 `calc(Nrpx * var(--font-scale))`，不写死 px。
+6. `test/page-skeleton.test.mjs` 守住这几条：公共类存在、试点页在用、旧私有类已清零、DESIGN.md 有这一节。
+
+已落地（第一批试点）：`pages/knowledge/index.vue` 与 `pages/tasks/index.vue`。其余页面（`chat`、`sessions`、`settings`、`evolution`、`apps`、`files` 等）体量大或交互重，待第二批再迁。

@@ -53,3 +53,15 @@ test('扫码与开始配对按钮铺满卡片，左右对称', () => {
   assert.match(appSource, /\.btn\.block\s*{\s*width:\s*100%;?\s*}/)
   assert.match(source, /\.big\s*{[^}]*height:\s*92rpx/)
 })
+
+/**
+ * H5 的配对链接会被首屏自愈块改写成 hash 路由（#/pages/pair/index?p=…），
+ * 因为 uni-app 的 hash 路由器不认裸 #p=，会渲染成空白。这里守两件事：
+ * 页面两种写法都认得住；抹载荷时不能把整段 hash（也就是路由）一起抹掉。
+ */
+test('配对页同时认 #p= 与路由形式的 ?p=，抹载荷时不踢掉路由', () => {
+  assert.match(source, /const marker = href\.indexOf\('#p='\)/, '老二维码仍要能解析')
+  assert.ok(source.includes('[?&]p=([A-Za-z0-9_-]+)'), '路由形式的 ?p= 也要能解析')
+  assert.match(source, /const pushed = typeof options\?\.p === 'string'/, 'uni 已把 p 解进 options 时直接用它')
+  assert.match(source, /this\.webRuntime \? '#\/pages\/pair\/index' : location\.pathname/)
+})

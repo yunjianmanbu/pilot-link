@@ -21,7 +21,8 @@
       </text>
     </view>
 
-    <!-- 自进化相关的能力不再各开一页：内视 / 模块自检 / 反思 / 探索学习都在这一页靠页签切换。 -->
+    <!-- 自进化相关的能力不再各开一页：内视 / 模块自检 / 反思 / 探索学习都在这一页靠页签切换。
+         页签固定一行四个、等宽对齐；超出四个就换行，第二行不足四个也保持同样列宽左对齐。 -->
     <view v-if="evolutionHost" class="evo-tabs">
       <view
         v-for="tab in tabs"
@@ -545,7 +546,8 @@ import {
   selectSession,
   setEvolutionWorkspace,
   startNewChat,
-  store
+  store,
+  workspaceNameOf
 } from '../../store/index.js'
 
 const EMPTY_DIALOG = {
@@ -658,23 +660,30 @@ export default {
     },
     workspaceOptions() {
       const seen = new Map()
+      // 下拉里显示的名字跟电脑端一致：会话自带的 workspaceName 优先，其次问工作区列表，
+      // 都没有才用路径（旧电脑端）。
       for (const session of store.sessions) {
         if (!session?.workspacePath) continue
-        const path = session.workspacePath
+        // 任务目录（TASK-*）归到主工作区：策略与自进化按主工作区配，不能每个任务一个选项。
+        const path = session.parentWorkspacePath || session.workspacePath
         if (!seen.has(path)) {
-          seen.set(path, session.workspaceName || path)
+          seen.set(path, session.workspaceName || workspaceNameOf(path) || path)
         }
       }
       for (const path of store.roots) {
-        if (path && !seen.has(path)) seen.set(path, path)
+        if (path && !seen.has(path)) seen.set(path, workspaceNameOf(path) || path)
       }
       if (this.state?.workspacePath && !seen.has(this.state.workspacePath)) {
-        seen.set(this.state.workspacePath, this.state.workspaceName || this.state.workspacePath)
+        seen.set(
+          this.state.workspacePath,
+          this.state.workspaceName || workspaceNameOf(this.state.workspacePath) || this.state.workspacePath
+        )
       }
       return [...seen].map(([path, name]) => ({ path, name }))
     },
     currentWorkspaceName() {
-      return this.state?.workspaceName || this.state?.workspacePath || ''
+      const path = this.state?.workspacePath || ''
+      return this.state?.workspaceName || workspaceNameOf(path) || path
     },
     currentWorkspacePath() {
       return this.state?.workspacePath || ''
@@ -1340,7 +1349,10 @@ export default {
 
 <style>
 .evolution-page {
-  min-height: 100vh;
+  /* 纵向 flex：滚动区自己吃掉剩下的高度，页签换行或字体放大都不用再改常数。 */
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
   padding: calc(var(--status-bar-height) + 16rpx) 24rpx 0;
   box-sizing: border-box;
   background: var(--page);
@@ -1377,8 +1389,10 @@ export default {
   color: var(--dim);
 }
 .evo-scroll {
-  /* 标题栏 + 页签行各占一截，剩下都给滚动区。 */
-  height: calc(100vh - var(--status-bar-height) - 170rpx);
+  /* 标题栏与页签行吃掉各自的高度，剩下都给滚动区。以前这里是写死的
+     calc(100vh - 170rpx)，页签从一行变成两行后滚动区会短一截。 */
+  flex: 1;
+  min-height: 0;
   /* 滚动容器会裁掉横向阴影，向左右借 24rpx 页面留白；宽度同步加宽，
      否则只向左偏移，右侧会空出一条。内容再用内边距放回原位。 */
   width: calc(100% + 48rpx);
@@ -1388,20 +1402,30 @@ export default {
   /* 顶部留白让第一张卡片的上方光晕有地方画。 */
   padding: 12rpx 24rpx 40rpx;
 }
-/* 页签：一行横排，靠 accent 底色区分当前页，避免再加一行副标题。 */
+/* 页签：一行固定四个、等宽对齐；第七个起换行到第二行，列宽与第一行一致，
+   第二行不足四个时靠左对齐。不使用横向滑动，也不做分页圆点。
+   grid-auto-rows: 1fr 让两行等高：英文标签（Module self-check）在格子里折成两行时，
+   同一行的其他格子跟着变高，页面不会出现高低不齐的一排按钮。 */
 .evo-tabs {
-  display: flex;
-  align-items: center;
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
   gap: 8rpx;
-  padding: 0 4rpx 16rpx;
-  overflow: hidden;
+  padding: 0 4rpx 10rpx;
 }
 .evo-tab {
-  flex: none;
-  padding: 8rpx 16rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* min-width: 0 让格子在窄屏上可被压缩，否则文字会把列挤出网格。 */
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10rpx 4rpx;
   border-radius: 999rpx;
   background: var(--surface);
   box-shadow: var(--control-shadow);
+  overflow: hidden;
 }
 .evo-tab.active {
   background: var(--accent-wash);
@@ -1409,7 +1433,15 @@ export default {
 .evo-tab-label {
   color: var(--dim);
   font-size: calc(22rpx * var(--font-scale));
-  line-height: 1.4;
+  line-height: 1.3;
+  /* 中文标签都是四字内，一行放得下；英文标签（Module self-check / Self-upgrade loop）
+     在格宽内放不下一行，允许折成两行而不是被 overflow 裁掉后半截。
+     特大字号 + 窄屏时单个长词（Introspection）仍可能比格子宽，那就允许在词内断行。 */
+  white-space: normal;
+  text-align: center;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 .evo-tab.active .evo-tab-label {
   color: var(--accent-soft);

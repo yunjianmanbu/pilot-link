@@ -3,7 +3,7 @@
     <view class="topbar">
       <view class="back" @click="back"><view class="back-arrow"></view></view>
       <view class="titles">
-        <text class="title">{{ tab === 'workspace' ? t('工作区文件') : t('生成文件') }}</text>
+        <text class="title">{{ pageTitle }}</text>
         <text class="subtitle">{{ subtitle }}</text>
       </view>
       <text class="refresh" @click="refreshCurrent">{{ t('刷新') }}</text>
@@ -21,6 +21,12 @@
         :class="{ active: tab === 'workspace' }"
         @click="switchTab('workspace')"
       >{{ t('工作区') }}</text>
+      <!-- 收藏跨工作区、跨会话：在电脑端文件预览里点星标就有了，手机上这页看。 -->
+      <text
+        class="tab"
+        :class="{ active: tab === 'favorites' }"
+        @click="switchTab('favorites')"
+      >{{ t('收藏') }}</text>
     </view>
 
     <scroll-view class="list" scroll-y>
@@ -59,7 +65,7 @@
         </view>
       </template>
 
-      <template v-else>
+      <template v-else-if="tab === 'workspace'">
         <view class="ws-bar">
           <text v-if="workspaceDir" class="ws-up" @click="workspaceUp">{{ t('↑ 上一级') }}</text>
           <text class="ws-dir">/{{ workspaceDir || '' }}</text>
@@ -95,6 +101,43 @@
           {{ t('只读浏览：点文件即可预览，修改仍要在电脑端进行。') }}
         </view>
       </template>
+
+      <template v-else>
+        <view v-if="favoritesLoading && !favorites.length" class="state">
+          <text class="state-text">{{ t('正在读取收藏…') }}</text>
+        </view>
+        <view v-else-if="favoritesError" class="state error" @click="loadFavorites">
+          <text class="state-text">{{ favoritesError }}</text>
+          <text class="state-action">{{ t('点击重试') }}</text>
+        </view>
+        <view v-else-if="!favorites.length" class="state">
+          <text class="empty-title">{{ t('还没有收藏的文件') }}</text>
+          <text class="empty-hint">
+            {{ t('在电脑端预览文件时点星标即可收藏；收藏跨工作区保存，手机上在这里就能看。') }}
+          </text>
+        </view>
+
+        <view
+          v-for="entry in favorites"
+          :key="entry.id || entry.workspace + '/' + entry.path"
+          class="file-row"
+          @click="openFavorite(entry)"
+        >
+          <view class="file-badge" :class="kindOf(entry)">{{ badge(entry) }}</view>
+          <view class="file-main">
+            <text class="file-name">{{ entry.name }}</text>
+            <text class="file-meta">{{ entry.workspaceName || t('工作区') }}</text>
+            <text class="file-path">{{ entry.path }}</text>
+          </view>
+          <text class="file-go">›</text>
+        </view>
+
+        <view v-if="favorites.length" class="list-hint">
+          {{ favoritesHidden > 0
+            ? t('另有 {v1} 个收藏在电脑端没打开的工作区里，先在电脑上打开那个项目就能在这里看到。', { v1: favoritesHidden })
+            : t('收藏存在电脑端，换手机或重装后仍在；点开即可在手机上预览。') }}
+        </view>
+      </template>
       <view class="list-bottom"></view>
     </scroll-view>
     <app-dialog-host />
@@ -123,18 +166,35 @@ export default {
       workspaceLoading: false,
       workspaceError: '',
       workspaceDir: '',
-      workspaceSeq: 0
+      workspaceSeq: 0,
+      // 收藏是全局的（跨会话、跨工作区），不和当前会话绑在一起。
+      favorites: [],
+      favoritesLoading: false,
+      favoritesLoaded: false,
+      favoritesError: '',
+      favoritesHidden: 0,
+      favoritesSeq: 0
     }
   },
   computed: {
     store() {
       return store
     },
+    pageTitle() {
+      if (this.tab === 'workspace') return t("工作区文件")
+      if (this.tab === 'favorites') return t("收藏的文件")
+      return t("生成文件")
+    },
     subtitle() {
       if (this.tab === 'workspace') {
         return this.workspaceDir
           ? `/${this.workspaceDir}`
           : t("工作区根目录")
+      }
+      if (this.tab === 'favorites') {
+        return this.favoritesLoaded
+          ? t("{v1} 个收藏", { v1: this.favorites.length })
+          : t("收藏的文件")
       }
       if (this.sessionTitle) return this.sessionTitle
       return this.files.length ? t("{v1} 个文件", { v1: this.files.length }) : t("当前会话")
@@ -160,25 +220,99 @@ export default {
       null
     this.sessionTitle = session?.title || ''
     this.workspacePath = session?.cwd || session?.workspacePath || ''
+    // `?tab=favorites` 直达收藏：收藏不依赖某个会话，没会话也能看。
+    if (options?.tab === 'favorites') {
+      this.tab = 'favorites'
+      void this.loadFavorites()
+      return
+    }
+    // `?dir=src/main` 直达工作区里的某个目录：会话正文里点了一条本机路径，
+    // 进来就该停在它所在的文件夹，而不是回到根目录再自己点进去。
+    const dir = options?.dir ? String(decodeURIComponent(options.dir)) : ''
+    if (dir) {
+      this.tab = 'workspace'
+      void this.load().then(() => this.loadWorkspace(dir))
+      return
+    }
     void this.load()
   },
   methods: {
     actionLabel: fileActionLabel,
-    badge: fileBadge,
+    /**
+     * 徽标文字取扩展名。三处调用传的都是条目对象（会话文件、工作区节点、收藏），
+     * 把对象直接交给 fileBadge 拿到的是 "[object Object]" 的后缀，徽标就全变成
+     * FILE；这里统一按 name → path 取字符串。
+     */
+    badge(file) {
+      if (typeof file === 'string') return fileBadge(file)
+      return fileBadge(file?.name || file?.path || '')
+    },
     kindOf(file) {
       return fileKind(file?.name || file?.path)
     },
     switchTab(tab) {
-      const next = tab === 'workspace' ? 'workspace' : 'session'
+      const next =
+        tab === 'workspace' ? 'workspace' : tab === 'favorites' ? 'favorites' : 'session'
       if (next === this.tab) return
       this.tab = next
       if (next === 'workspace' && !this.workspaceNodes.length && !this.workspaceLoading) {
         void this.loadWorkspace()
       }
+      if (next === 'favorites' && !this.favoritesLoaded && !this.favoritesLoading) {
+        void this.loadFavorites()
+      }
     },
     refreshCurrent() {
       if (this.tab === 'workspace') void this.loadWorkspace()
+      else if (this.tab === 'favorites') void this.loadFavorites()
       else void this.load()
+    },
+    /**
+     * 收藏列表：只回传「工作区已在电脑端打开」的条目（手机端不能自己开工作区），
+     * 被筛掉的数量在列表尾部解释，不然用户会以为电脑上的收藏丢了。
+     */
+    async loadFavorites() {
+      if (this.favoritesLoading) return
+      if (store.connectionState !== 'connected') {
+        this.favoritesLoaded = true
+        this.favoritesError = t("电脑连接已断开，请回到会话页重连后重试")
+        return
+      }
+      const seq = ++this.favoritesSeq
+      this.favoritesLoading = true
+      this.favoritesError = ''
+      try {
+        const data = await request('files.favorites', {}, LONG_TIMEOUT)
+        if (seq !== this.favoritesSeq) return
+        this.favorites = Array.isArray(data?.favorites)
+          ? data.favorites.filter((entry) => entry && entry.path)
+          : []
+        this.favoritesHidden = Number(data?.hidden || 0) || 0
+        this.favoritesLoaded = true
+      } catch (error) {
+        if (seq !== this.favoritesSeq) return
+        const message = String(error?.message || t("读取收藏失败"))
+        this.favorites = []
+        this.favoritesHidden = 0
+        this.favoritesLoaded = true
+        // 旧版电脑端回的是「手机端不支持该操作：files.favorites」：这是版本落后，
+        // 不是网络问题。不能拿 t() 去比：英文界面下那句话被翻译成英文，永远匹配不上
+        // 电脑端发回来的中文原文。
+        this.favoritesError = /手机端不支持|not supported/i.test(message)
+          ? t("电脑端版本过低，请先在电脑上更新 Pilot")
+          : message
+      } finally {
+        if (seq === this.favoritesSeq) this.favoritesLoading = false
+      }
+    },
+    openFavorite(entry) {
+      if (!entry?.path || !entry.workspace) return
+      const query = [
+        `path=${encodeURIComponent(entry.path)}`,
+        `name=${encodeURIComponent(entry.name || '')}`,
+        `workspace=${encodeURIComponent(entry.workspace)}`
+      ].join('&')
+      uni.navigateTo({ url: `/pages/file/index?${query}` })
     },
     async loadWorkspace(directory = this.workspaceDir) {
       if (this.workspaceLoading) return
@@ -239,7 +373,7 @@ export default {
     },
     nodeBadge(node) {
       if (node?.type === 'dir') return t("目录")
-      return fileBadge({ name: node?.name, path: node?.path })
+      return this.badge(node)
     },
     nodeMeta(node) {
       if (node?.type === 'dir') return t("文件夹")
@@ -279,7 +413,8 @@ export default {
         if (!this.workspacePath) await this.resolveWorkspace()
       } catch (error) {
         const message = String(error?.message || t("读取文件列表失败"))
-        this.error = message.includes(t("手机端不支持"))
+        // 同上：电脑端回的是中文原文，不能拿 t() 本地化后的文案去跟着比。
+        this.error = /手机端不支持|not supported/i.test(message)
           ? t("电脑端版本过低，请先在电脑上更新 Pilot")
           : message
       } finally {
