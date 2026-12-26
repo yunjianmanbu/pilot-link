@@ -13,9 +13,21 @@ Chinese version: [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.5.8] - 2026-12-25
+
+Resource pack 1.5.8 (shell 1.0.89 on Android / 1.5.5 on iOS, versionCode 210). New "Observer": open it from "More" on a session page to read a read-only brief of the task (by this session, this workspace or all sessions) and keep asking follow-up questions; it only reads and never changes any file. The computer side must be updated to a version that supports the observer. The packing manifest now declares the camera and recorder modules, which fixes the "Gallery module not added" error when picking images on iOS; the native Camera and Record modules are now actually bundled, so **iOS needs the new 1.5.7 (209) shell**. Android's manifest is fixed too (it takes effect with the next full APK); Android still updates by hot update this time.
+
+## [1.5.7] - 2026-12-24
+
+Resource pack 1.5.7 (shell 1.0.89 on Android / 1.5.5 on iOS, versionCode 209). Opening and refreshing sessions is faster: a session opens with just the current page, and earlier messages are loaded a page at a time by pulling down at the top; queue refresh, workspace catch-up, the resources page and the files page ask the computer for metadata only instead of the whole message history; the local session cache skips redundant reads and writes when its content has not changed. With the matching computer-side update, refreshing a session no longer fails on a frame exceeding the 1 MiB limit. Shell and APK unchanged on Android; a hot update is enough.
+
+## [1.5.6] - 2026-12-24
+
+Resource pack 1.5.6 (shell 1.0.89 on Android / 1.5.5 on iOS, versionCode 208). Queued follow-up messages on the phone can now carry images, uploaded files and project references: you can pick them while a task is still running, and they are sent with the queued message; editing a queued item lets you add or remove its images, files and references; a message with only references and no text can also be sent. The computer side needs the matching upgrade that accepts attachments on queued messages. Shell and APK unchanged on Android; a hot update is enough.
+
 ## [1.5.5] - 2026-12-22
 
-Resource pack 1.5.5 (shell 1.0.89 on Android / 1.5.5 on iOS, versionCode 205). The phone app gets shared page-skeleton styles: the session history page and the all-tasks page now share one header, search box, notice bar and empty state, and empty states are centered cards that are easier to tell apart from no-search-result. Shell and APK unchanged on Android; a hot update is enough.
+Resource pack 1.5.5 (shell 1.0.89 on Android / 1.5.5 on iOS, versionCode 207). The phone app gets shared page-skeleton styles: the session history page and the all-tasks page now share one header, search box, notice bar and empty state, and empty states are centered cards that are easier to tell apart from no-search-result. The iOS shell is rebuilt as build 207: it no longer declares the tracking permission (NSUserTrackingUsageDescription), the DCloud base's launch-time advertising-identifier lookup is switched off (which fixes the crash on launch in TestFlight), and the iOS build now ships for iPhone only (UIDeviceFamily no longer lists iPad). Shell and APK unchanged on Android; a hot update is enough.
 
 ## [1.5.4] - 2026-12-22
 

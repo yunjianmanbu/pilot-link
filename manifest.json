@@ -2,8 +2,8 @@
     "name" : "Pilot Link",
     "appid" : "__UNI__71B4F08",
     "description" : "Pilot Link：手机端连接你电脑上的 Pilot 智能体，查看会话、继续对话、审批工具调用。消息端到端加密。",
-    "versionName" : "1.5.5",
-    "versionCode" : "205",
+    "versionName" : "1.5.8",
+    "versionCode" : "210",
     "transformPx" : false,
     "app-plus" : {
         "usingComponents" : true,
@@ -21,6 +21,8 @@
         },
         "modules" : {
             "Barcode" : {},
+            "Camera" : {},
+            "Record" : {},
             "Share" : {}
         },
         "distribute" : {
@@ -49,7 +51,7 @@
                 "abiFilters" : [ "armeabi-v7a", "arm64-v8a" ]
             },
             "ios" : {
-                "deviceType" : [ "iphone", "ipad" ],
+                "deviceType" : [ "iphone" ],
                 "dSYMs" : false,
                 "privacyDescription" : {
                     "NSCameraUsageDescription" : "用于扫描电脑上的配对二维码。",

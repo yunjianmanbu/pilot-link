@@ -657,7 +657,11 @@ export default {
     async resolveWorkspace() {
       if (!this.sessionId) return
       try {
-        const data = await request('sessions.get', { sessionId: this.sessionId, limit: 1 }, LONG_TIMEOUT)
+        const data = await request(
+          'sessions.get',
+          { sessionId: this.sessionId, limit: 1, messages: false },
+          LONG_TIMEOUT
+        )
         const session = data?.session || {}
         if (session.cwd || session.workspacePath) {
           this.sessionWorkspace = String(session.cwd || session.workspacePath)

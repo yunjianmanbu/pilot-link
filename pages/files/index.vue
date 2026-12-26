@@ -431,7 +431,7 @@ export default {
       }
       const data = await request(
         'sessions.get',
-        { sessionId: this.sessionId, limit: 1 },
+        { sessionId: this.sessionId, limit: 1, messages: false },
         LONG_TIMEOUT
       )
       this.workspacePath = data?.session?.workspacePath || ''

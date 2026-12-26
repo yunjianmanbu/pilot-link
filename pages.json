@@ -200,6 +200,17 @@
       }
     },
     {
+      "path": "pages/observer/index",
+      "style": {
+        "navigationStyle": "custom",
+        "backgroundColor": "#191c22",
+        "app-plus": {
+          "titleNView": false,
+          "bounce": "none"
+        }
+      }
+    },
+    {
       "path": "pages/update/index",
       "style": {
         "navigationStyle": "custom",

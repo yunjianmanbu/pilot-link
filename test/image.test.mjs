@@ -7,8 +7,13 @@ import './locale-zh.mjs'
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { pickImageAttachments, pickImageDataUrls } from '../lib/image.js'
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 const SMALL_DATA_URL = 'data:image/jpeg;base64,AAAA'
 
@@ -128,6 +133,16 @@ test('用户取消选择返回空数组', async () => {
   }
   assert.deepEqual(await pickImageAttachments(3), [])
   cleanup()
+})
+
+test('打包清单带 Camera 模块（相册与拍照都归它），否则选图弹「未添加Gallery模块」', () => {
+  // uni-app 里相册与相机是同一个模块：文档写作「Camera&Gallery(相机和相册)」，键名只有 Camera。
+  // 少了它，plus.gallery.pick（uni.chooseImage 的相册分支）和 plus.camera（拍照分支）
+  // 都会在运行时被基座拦下，弹出「HTML5+Runtime 打包时未添加 Gallery 模块」。
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'))
+  const modules = manifest['app-plus']?.modules || {}
+  assert.ok(modules.Camera, 'manifest 缺 Camera 模块，iOS/Android 云打包后都选不了图片')
+  assert.ok(modules.Record, 'manifest 缺 Record 模块，语音输入走 getRecorderManager 会被拦')
 })
 
 test('pickImageDataUrls 仍只返回 data URL 字符串', async () => {

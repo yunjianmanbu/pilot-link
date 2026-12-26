@@ -8,9 +8,12 @@ import {
   BOTTOM_ANCHORS,
   BOTTOM_FOLLOW_DELAYS,
   NEAR_BOTTOM_TOLERANCE,
+  UPPER_LOAD_THRESHOLD,
   isNearBottom,
   nextBottomAnchor,
   resolveFollowState,
+  resolveUpperArmed,
+  shouldLoadEarlierOnUpper,
   stickToBottom
 } from '../lib/chat-scroll.js'
 
@@ -200,4 +203,42 @@ test('上翻看历史时切回页面不会被强制拉回底部，新会话仍�
   assert.ok(PAGE.includes('onReady()'), '缺少 onReady 里的首次测量')
   const sessionWatch = PAGE.slice(PAGE.indexOf("'store.currentSessionId'"))
   assert.ok(sessionWatch.slice(0, 1200).includes('this._lastScrollTop = null'), '切换会话没有重置位移基线')
+})
+
+// 手机端不一次拉完整个会话：首屏只给看得见的一页，更早的消息用户下拉到顶再翻一页。
+// 首屏内容比一屏短、或程序滚动压回顶部时也会发 scrolltoupper，不加放行门会把历史一次翻完。
+test('下拉到顶才会自动翻更早一页，且放行只用一次', () => {
+  assert.ok(UPPER_LOAD_THRESHOLD > 0)
+  // 停在顶部（首屏刚打开、或正文不满一屏）不放行
+  assert.equal(resolveUpperArmed({ armed: false, scrollTop: 0 }), false)
+  assert.equal(resolveUpperArmed({ armed: false, scrollTop: UPPER_LOAD_THRESHOLD }), false)
+  // 离开顶部后放行
+  assert.equal(resolveUpperArmed({ armed: false, scrollTop: 200 }), true)
+  // 回到顶部的那一条 scroll 事件不能把放行取消，否则 scrolltoupper 永远翻不动
+  assert.equal(resolveUpperArmed({ armed: true, scrollTop: 0 }), true)
+  // 拿不到 scrollTop 时保持原样
+  assert.equal(resolveUpperArmed({ armed: true }), true)
+  assert.equal(resolveUpperArmed({ armed: false }), false)
+
+  const allowed = { armed: true, loading: false, hasMore: true, newer: false, focus: '' }
+  assert.equal(shouldLoadEarlierOnUpper(allowed), true)
+  assert.equal(shouldLoadEarlierOnUpper({ ...allowed, armed: false }), false, '未放行也翻了')
+  assert.equal(shouldLoadEarlierOnUpper({ ...allowed, loading: true }), false, '正在加载时又发了一次')
+  assert.equal(shouldLoadEarlierOnUpper({ ...allowed, hasMore: false }), false, '已经没有更早的消息了')
+  assert.equal(shouldLoadEarlierOnUpper({ ...allowed, newer: true }), false, '有更新一页时不该自动往前翻')
+  assert.equal(shouldLoadEarlierOnUpper({ ...allowed, focus: 'msg-1' }), false, '定位到命中消息时不该往前翻')
+  assert.equal(shouldLoadEarlierOnUpper(null), false)
+})
+
+test('会话页把 scrolltoupper 接到下拉翻页，并在切换会话时清掉放行', () => {
+  assert.ok(PAGE.includes('@scrolltoupper="onScrollToUpper"'), '消息区没有监听 scrolltoupper')
+  assert.ok(PAGE.includes(':upper-threshold="upperLoadThreshold"'), '没有把阈值交给模板')
+  assert.ok(PAGE.includes("from '../../lib/chat-scroll.js'"), '判定没走 lib/chat-scroll.js')
+  const handler = PAGE.slice(PAGE.indexOf('onScrollToUpper()'), PAGE.indexOf('/** 输入框草稿的存储键'))
+  assert.ok(handler.includes('shouldLoadEarlierOnUpper('), '处理函数没有走判定')
+  assert.ok(handler.includes('this.upperArmed = false'), '放行没有消费掉，会连续翻页')
+  assert.ok(handler.includes('void this.loadEarlier()'), '没有复用已有的加载更早')
+  const sessionWatch = PAGE.slice(PAGE.indexOf("'store.currentSessionId'"))
+  assert.ok(sessionWatch.slice(0, 1200).includes('this.upperArmed = false'), '切换会话没有清掉放行')
+  assert.ok(PAGE.includes('this.upperArmed = resolveUpperArmed('), 'scroll 事件没有维护放行状态')
 })

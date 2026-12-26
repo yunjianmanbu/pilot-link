@@ -190,6 +190,14 @@ export const store = reactive({
   superBusy: '',
   superError: '',
   superSupported: null,
+  // 观察者：只读的任务简报与问答，材料都在电脑端，手机只负责显示。
+  observerScope: 'run',
+  observerBrief: null,
+  observerLoading: false,
+  observerAsking: false,
+  observerError: '',
+  observerAsked: [],
+  observerSupported: null,
   themeMode: 'system',
   theme: 'dark',
   // 自定义配色：只存用户在设置页改过的色项，缺省项由 lib/theme-custom.js 补默认值。
@@ -968,7 +976,14 @@ function normalizeQueue(sessionId, queue) {
       sessionId,
       prompt: String(task.content || ''),
       preview: queuePreview(task.content),
-      createdAt: task.createdAt || ''
+      createdAt: task.createdAt || '',
+      // 排队项自己带的图片与参照要留住：编辑态要能看能删，插入当前任务时也要跟着走。
+      images: Array.isArray(task.images)
+        ? task.images.filter((url) => typeof url === 'string' && url).slice(0, 3)
+        : [],
+      references: Array.isArray(task.references)
+        ? task.references.filter((path) => typeof path === 'string' && path.trim()).slice(0, 8)
+        : []
     }))
 }
 
@@ -2148,6 +2163,104 @@ export async function rescueSuperPilot() {
 }
 
 /* ------------------------------------------------------------------ */
+/* 观察者（只读简报 + 问答）                                           */
+/* ------------------------------------------------------------------ */
+
+const OBSERVER_SCOPES = ['run', 'session', 'workspace']
+
+/** 观察者范围只认这三种；其余一律按「最新任务」处理，与电脑端一致。 */
+export function normalizeObserverScope(raw) {
+  const value = typeof raw === 'string' ? raw.trim() : ''
+  return OBSERVER_SCOPES.includes(value) ? value : 'run'
+}
+
+/** 旧版电脑端不认识 observer.* 时用「不支持该操作」回绝。 */
+function unsupportedObserver(error) {
+  const message = error instanceof Error ? error.message : String(error || '')
+  return message.includes('不支持该操作')
+}
+
+function observerParams(sessionId, scope, workspacePath) {
+  const params = { scope: normalizeObserverScope(scope) }
+  if (sessionId) params.sessionId = String(sessionId)
+  const path = typeof workspacePath === 'string' ? workspacePath.trim() : ''
+  if (path) params.workspacePath = path
+  return params
+}
+
+/** 读一份观察者简报快照；简报不会自动更新，要新内容就再调一次。 */
+export async function loadObserverBrief(sessionId, scope = store.observerScope, workspacePath = '') {
+  const nextScope = normalizeObserverScope(scope)
+  store.observerScope = nextScope
+  if (!client?.isConnected()) {
+    store.observerBrief = null
+    store.observerSupported = null
+    store.observerError = ''
+    return null
+  }
+  store.observerLoading = true
+  try {
+    const data = await request('observer.brief', observerParams(sessionId, nextScope, workspacePath), LONG_TIMEOUT)
+    const brief = data?.brief
+    store.observerBrief = brief && typeof brief === 'object' ? brief : null
+    store.observerSupported = true
+    store.observerError = ''
+    return store.observerBrief
+  } catch (error) {
+    if (unsupportedObserver(error)) {
+      store.observerSupported = false
+      store.observerError = ''
+    } else {
+      store.observerError = error instanceof Error ? error.message : String(error || t('读取失败'))
+    }
+    return null
+  } finally {
+    store.observerLoading = false
+  }
+}
+
+/** 就着简报问一个问题：回答只引用材料，不写进主会话。 */
+export async function askObserver(question, sessionId, scope = store.observerScope, workspacePath = '') {
+  const text = String(question || '').trim()
+  if (!text) throw new Error(t('请输入要问的问题'))
+  const entry = {
+    id: `observer-qa-${Date.now()}-${store.observerAsked.length}`,
+    question: text,
+    pending: true,
+    answer: '',
+    model: '',
+    error: ''
+  }
+  store.observerAsked = [...store.observerAsked, entry]
+  store.observerAsking = true
+  try {
+    const data = await request(
+      'observer.ask',
+      { ...observerParams(sessionId, scope, workspacePath), question: text },
+      LONG_TIMEOUT
+    )
+    const answer = String(data?.answer || '').trim()
+    if (!answer) throw new Error(t('观察者没有返回内容，请再问一次'))
+    entry.pending = false
+    entry.answer = answer
+    entry.model = typeof data?.model === 'string' ? data.model : ''
+    return entry
+  } catch (error) {
+    entry.pending = false
+    entry.error = error instanceof Error ? error.message : String(error || t('提问失败'))
+    throw error
+  } finally {
+    store.observerAsking = false
+  }
+}
+
+/** 离开会话时清掉问答记录，避免把上一个会话的问答带过去。 */
+export function clearObserverAsked() {
+  store.observerAsked = []
+  store.observerAsking = false
+}
+
+/* ------------------------------------------------------------------ */
 /* 自升级循环（evolve-loop.mjs）                                      */
 /* ------------------------------------------------------------------ */
 
@@ -2406,7 +2519,8 @@ export async function refreshQueue() {
   const sessionId = store.currentSessionId
   if (!client?.isConnected() || !sessionId) return
   try {
-    const data = await client.request('sessions.get', { sessionId, limit: 1 })
+    // 只取队列，不要正文：带上 messages:false 后新电脑端只读元数据分片，旧电脑端会忽略这个参数。
+    const data = await client.request('sessions.get', { sessionId, limit: 1, messages: false })
     if (data?.session) applyQueue(sessionId, data.session.queue)
   } catch {
     // ignore
@@ -3420,6 +3534,13 @@ function resetSessionState() {
   store.superBusy = ''
   store.superError = ''
   store.superSupported = null
+  store.observerScope = 'run'
+  store.observerBrief = null
+  store.observerLoading = false
+  store.observerAsking = false
+  store.observerError = ''
+  store.observerAsked = []
+  store.observerSupported = null
   store.agentVersion = ''
   store.serverError = ''
   store.connectionMessage = ''
@@ -4473,7 +4594,7 @@ export async function sendMessage(text, options = {}) {
   const references = Array.isArray(options.references)
     ? options.references.filter((path) => typeof path === 'string' && path.trim()).slice(0, 8)
     : []
-  if ((!prompt && images.length === 0) || store.sending) return false
+  if ((!prompt && images.length === 0 && references.length === 0) || store.sending) return false
   if (!canSend()) return false
 
   const newChat = store.newChat
@@ -4500,7 +4621,10 @@ export async function sendMessage(text, options = {}) {
       store.currentSessionId = sessionId
       store.currentSession = normalizeSession({
         ...created,
-        title: created.title || prompt.slice(0, 24) || (images.length ? t("图片") : t("新对话")),
+        title:
+          created.title ||
+          prompt.slice(0, 24) ||
+          (images.length ? t("图片") : references.length ? t("参照") : t("新对话")),
         workspaceName: newChat.workspaceName || ''
       })
       store.sessions.unshift(store.currentSession)
@@ -4722,15 +4846,29 @@ export async function removeQueueItem(queueId) {
 }
 
 /** 原地修改排队消息内容，不改变它在队列里的位置。 */
-export async function updateQueueItem(queueId, prompt) {
+export async function updateQueueItem(queueId, prompt, attachments = {}) {
   const sessionId = store.currentSessionId
   const value = String(prompt || '').trim()
-  if (!sessionId || !queueId || !value) {
+  const images = Array.isArray(attachments.images)
+    ? attachments.images.filter((url) => typeof url === 'string' && url.startsWith('data:image/')).slice(0, 3)
+    : []
+  const references = Array.isArray(attachments.references)
+    ? attachments.references.filter((path) => typeof path === 'string' && path.trim()).slice(0, 8)
+    : []
+  // 只有图片或参照也能保存：电脑端 queue.update 同样只拒绝「既没文字也没附件」。
+  if (!sessionId || !queueId || (!value && !images.length && !references.length)) {
     toast(t("排队消息内容不能为空"))
     return false
   }
+  // 手机端编辑态总是带着完整附件清单来，所以两个字段都传：空数组表示清掉这类附件。
+  const hasAttachments = attachments && typeof attachments === 'object'
   try {
-    await request('queue.update', { sessionId, taskId: queueId, content: value })
+    await request('queue.update', {
+      sessionId,
+      taskId: queueId,
+      content: value,
+      ...(hasAttachments ? { images, references } : {})
+    })
     await refreshQueue()
     toast(t("排队消息已更新"))
     return true

@@ -49,7 +49,9 @@
       :scroll-into-view="scrollTarget"
       :scroll-with-animation="false"
       :lower-threshold="120"
+      :upper-threshold="upperLoadThreshold"
       @scroll="onScroll"
+      @scrolltoupper="onScrollToUpper"
       @scrolltolower="nearBottom = true"
     >
       <view v-if="store.historyBefore" class="load-earlier" @click="loadEarlier">
@@ -628,14 +630,62 @@
               :placeholder="t('编辑排队消息')"
             />
             <view v-else class="queue-text">
-              <text class="queue-text-body">{{ item.prompt || item.preview }}</text>
+              <text class="queue-text-body">{{ item.prompt || item.preview || t('（仅图片）') }}</text>
+            </view>
+          </view>
+          <view v-if="queueEditingId === item.queueId" class="queue-edit-attach">
+            <view
+              v-for="path in queueEditReferences"
+              :key="`qref-${path}`"
+              class="attach-chip"
+              @click.stop="removeQueueReference(path)"
+            >
+              <text class="attach-name">▤ {{ shortPath(path) }}</text>
+              <text class="attach-x">×</text>
+            </view>
+            <view
+              v-for="(url, at) in queueEditImages"
+              :key="`qimg-${at}`"
+              class="attach-thumb"
+              @click.stop="previewImage(url)"
+            >
+              <image :src="url" mode="aspectFill" class="attach-thumb-img" />
+              <text class="attach-x" @click.stop="removeQueueImage(at)">×</text>
+            </view>
+            <text
+              class="attach-btn"
+              :class="{ disabled: queueEditPicking || queueEditImages.length >= 3 }"
+              @click.stop="pickQueueImages"
+            >{{ t('图片{v1}', { v1: queueEditImages.length ? ` ${queueEditImages.length}` : '' }) }}</text>
+            <text
+              class="attach-btn"
+              :class="{ disabled: queueEditUploading || queueEditReferences.length >= 8 }"
+              @click.stop="pickQueueFiles"
+            >{{ queueEditUploading ? t('上传中…') : t('文件') }}</text>
+            <text
+              class="attach-btn"
+              :class="{ disabled: queueEditReferences.length >= 8 }"
+              @click.stop="openQueueReferences"
+            >{{ t('参照{v1}', { v1: queueEditReferences.length ? ` ${queueEditReferences.length}` : '' }) }}</text>
+          </view>
+          <view v-else-if="item.images?.length || item.references?.length" class="queue-attach">
+            <view v-for="path in item.references || []" :key="`qref-${path}`" class="attach-chip">
+              <text class="attach-name">▤ {{ shortPath(path) }}</text>
+            </view>
+            <view
+              v-for="(url, at) in item.images"
+              :key="`qimg-${at}`"
+              class="attach-thumb"
+              @click.stop="previewImage(url)"
+            >
+              <image :src="url" mode="aspectFill" class="attach-thumb-img" />
             </view>
           </view>
           <view class="queue-actions">
             <template v-if="queueEditingId === item.queueId">
               <text
                 class="queue-action"
-                :class="{ primary: queueEditDraft.trim() }"
+                :class="{ primary: queueEditDraft.trim() || queueEditImages.length || queueEditReferences.length }"
                 @click.stop="saveQueueEdit(item.queueId)"
               >{{ t('保存') }}</text>
               <text class="queue-action" @click.stop="cancelQueueEdit">{{ t('取消') }}</text>
@@ -741,17 +791,17 @@
         <view class="attach-buttons">
           <text
             class="attach-btn"
-            :class="{ disabled: picking || store.sending || running || images.length >= 3 }"
+            :class="{ disabled: picking || store.sending || images.length >= 3 }"
             @click="pickImages"
           >{{ picking ? t('处理中…') : t('图片{v1}', { v1: images.length ? ` ${images.length}` : '' }) }}</text>
           <text
             class="attach-btn"
-            :class="{ disabled: filesUploading || store.sending || running || references.length >= 8 }"
+            :class="{ disabled: filesUploading || store.sending || references.length >= 8 }"
             @click="pickFiles"
           >{{ uploadLabel }}</text>
           <text
             class="attach-btn"
-            :class="{ disabled: store.sending || running || references.length >= 8 }"
+            :class="{ disabled: store.sending || references.length >= 8 }"
             @click="openReferences"
           >{{ t('参照{v1}', { v1: references.length ? ` ${references.length}` : '' }) }}</text>
           <!--
@@ -814,7 +864,7 @@
         </view>
         <button
           class="send-btn"
-          :disabled="store.sending || filesUploading || (!draft.trim() && !images.length) || !canSend"
+          :disabled="store.sending || filesUploading || (!draft.trim() && !images.length && !references.length) || !canSend"
           @click="send"
         >
           {{ store.sending ? '…' : t('发送') }}
@@ -830,7 +880,7 @@
     >
       <view class="ref-path">
         <text class="ref-hint">{{ t('其他项目空间') }}</text>
-        <text class="ref-count">{{ references.length }}/8</text>
+        <text class="ref-count">{{ refSelection.length }}/8</text>
       </view>
       <scroll-view class="ref-list" scroll-y :style="{ height: refListHeight }">
         <view v-if="refLoading" class="ref-empty">{{ t('读取中…') }}</view>
@@ -842,7 +892,7 @@
           v-for="project in refProjects"
           :key="project.path"
           class="ref-item"
-          :class="{ picked: references.includes(project.path) }"
+          :class="{ picked: refSelection.includes(project.path) }"
           @click="toggleReference(project)"
         >
           <text class="ref-icon">▤</text>
@@ -850,7 +900,7 @@
             <text class="ref-name">{{ project.name }}</text>
             <text class="ref-path-text">{{ project.path }}</text>
           </view>
-          <text class="ref-tag">{{ references.includes(project.path) ? t('已参照') : t('参照') }}</text>
+          <text class="ref-tag">{{ refSelection.includes(project.path) ? t('已参照') : t('参照') }}</text>
         </view>
       </scroll-view>
       <template #footer>
@@ -1243,8 +1293,11 @@ import { createPressGesture, touchPoint } from '../../lib/press.js'
 import { runProgressParts, runStepBudgetLabel } from '../../lib/run-progress.js'
 import {
   BOTTOM_FOLLOW_DELAYS,
+  UPPER_LOAD_THRESHOLD,
   nextBottomAnchor,
   resolveFollowState,
+  resolveUpperArmed,
+  shouldLoadEarlierOnUpper,
   stickToBottom
 } from '../../lib/chat-scroll.js'
 import { clearDraft, loadDraft, saveDraft } from '../../lib/storage.js'
@@ -1516,10 +1569,20 @@ export default {
       todoEditDraft: '',
       queueEditingId: '',
       queueEditDraft: '',
+      // 排队项编辑态的附件草稿：保存时整体交给电脑端 queue.update。
+      queueEditImages: [],
+      queueEditReferences: [],
+      queueEditPicking: false,
+      queueEditUploading: false,
+      // 参照弹层当前给谁选：输入框草稿，还是正在编辑的排队项。
+      refForQueue: false,
       expanded: {},
       execExpanded: {},
       scrollTarget: '',
       nearBottom: true,
+      // 下拉到顶翻更早一页：放行开关与距顶阈值（判定都在 lib/chat-scroll.js）。
+      upperArmed: false,
+      upperLoadThreshold: UPPER_LOAD_THRESHOLD,
       // 消息区视口高度：uni 的 scroll 事件只给 scrollTop / scrollHeight、不给
       // clientHeight，缺了它就算不出「离底还有多少」，判定会退回方向猜测。
       viewportHeight: 0,
@@ -1662,6 +1725,10 @@ export default {
       if (!this.filesUploading) return t("文件")
       if (this.uploadProgress > 0) return t("上传 {v1}%", { v1: this.uploadProgress })
       return t("上传中…")
+    },
+    /** 参照弹层读哪份选中列表：编辑排队项时改的是排队项自己的参照。 */
+    refSelection() {
+      return this.refForQueue ? this.queueEditReferences : this.references
     },
     /** 按住区的提示语：三态一目了然，用户不会在录音中又按一次。 */
     asrHoldLabel() {
@@ -1963,7 +2030,8 @@ export default {
         { label: t('项目记忆') },
         // 会话模型有当前值：菜单里当一条带副标题的入口，比挤在输入区上方的胶囊干净。
         { label: t('会话模型'), hint: this.sessionModelMenuHint },
-        { label: t('重新生成') }
+        { label: t('重新生成') },
+        { label: t('观察者') }
       ]
     },
     reviewReport() {
@@ -2109,6 +2177,7 @@ export default {
       this.nearBottom = true
       // 新会话的 scrollTop 从 0 重新开始，旧的位移基线会把这一次当成上翻。
       this._lastScrollTop = null
+      this.upperArmed = false
       this.todoEditingId = ''
       this.todoEditDraft = ''
       this.queueEditingId = ''
@@ -2696,7 +2765,7 @@ export default {
       )
     },
     async pickImages() {
-      if (store.sending || this.running || this.images.length >= 3) return
+      if (store.sending || this.images.length >= 3) return
       if (this.picking) return
       this.picking = true
       try {
@@ -2715,7 +2784,7 @@ export default {
       this.images = this.images.filter((_, at) => at !== index)
     },
     async pickFiles() {
-      if (store.sending || this.running || this.filesUploading) return
+      if (store.sending || this.filesUploading) return
       const workspacePath =
         store.currentSession?.cwd ||
         store.currentSession?.workspacePath ||
@@ -2775,13 +2844,14 @@ export default {
         this.uploadProgress = 0
       }
     },
-    async openReferences() {
-      if (store.sending || this.running) return
+    async openReferences(target = 'composer') {
+      if (store.sending) return
       const workspacePath = store.currentSession?.cwd || ''
       if (!workspacePath) {
         uni.showToast({ title: t("当前会话没有工作区，无法参照其他项目"), icon: 'none' })
         return
       }
+      this.refForQueue = target === 'queue'
       this.refOpen = true
       this.refLoading = true
       this.refError = ''
@@ -2810,21 +2880,109 @@ export default {
     },
     closeReferences() {
       this.refOpen = false
+      this.refForQueue = false
     },
     toggleReference(project) {
       if (!project?.path) return
-      if (this.references.includes(project.path)) {
+      const list = this.refSelection
+      if (list.includes(project.path)) {
         this.removeReference(project.path)
         return
       }
-      if (this.references.length >= 8) {
+      if (list.length >= 8) {
         uni.showToast({ title: t("最多参照 8 个项目"), icon: 'none' })
         return
       }
-      this.references = [...this.references, project.path]
+      const next = [...list, project.path]
+      if (this.refForQueue) this.queueEditReferences = next
+      else this.references = next
     },
     removeReference(path) {
+      if (this.refForQueue) {
+        this.queueEditReferences = this.queueEditReferences.filter((entry) => entry !== path)
+        return
+      }
       this.references = this.references.filter((entry) => entry !== path)
+    },
+    removeQueueReference(path) {
+      this.queueEditReferences = this.queueEditReferences.filter((entry) => entry !== path)
+    },
+    removeQueueImage(index) {
+      this.queueEditImages = this.queueEditImages.filter((_, at) => at !== index)
+    },
+    async pickQueueImages() {
+      if (!this.queueEditingId || this.queueEditPicking || this.queueEditImages.length >= 3) return
+      this.queueEditPicking = true
+      try {
+        const picked = await pickImageAttachments(3 - this.queueEditImages.length)
+        for (const image of picked) {
+          if (this.queueEditImages.length >= 3) break
+          if (image?.url) this.queueEditImages = [...this.queueEditImages, image.url]
+        }
+      } catch (error) {
+        uni.showToast({ title: error?.message || t("选择图片失败"), icon: 'none' })
+      } finally {
+        this.queueEditPicking = false
+      }
+    },
+    async pickQueueFiles() {
+      if (!this.queueEditingId || this.queueEditUploading) return
+      const workspacePath =
+        store.currentSession?.cwd ||
+        store.currentSession?.workspacePath ||
+        store.newChat?.cwd ||
+        ''
+      if (!workspacePath) {
+        uni.showToast({ title: t("当前会话没有工作区，无法上传文件"), icon: 'none' })
+        return
+      }
+      if (this.queueEditReferences.length >= 8) {
+        uni.showToast({ title: t("最多参照 8 个文件或项目"), icon: 'none' })
+        return
+      }
+      const sessionKey = store.currentSessionId || 'new'
+      this.queueEditUploading = true
+      try {
+        const picked = await pickUploadFiles(3)
+        if (!picked.length) return
+        let uploaded = 0
+        for (const file of picked) {
+          if (this.queueEditReferences.length >= 8) {
+            uni.showToast({ title: t("最多参照 8 个文件或项目"), icon: 'none' })
+            break
+          }
+          const result = await uploadFileToWorkspace(request, { workspacePath, file })
+          if ((store.currentSessionId || 'new') !== sessionKey) continue
+          const path = String(result?.path || '')
+          if (path && !this.queueEditReferences.includes(path)) {
+            this.queueEditReferences = [...this.queueEditReferences, path]
+            uploaded += 1
+          }
+        }
+        if (uploaded) {
+          uni.showToast({
+            title: t("已上传 {v1} 个文件", { v1: uploaded }),
+            icon: 'none',
+            duration: 2000
+          })
+        }
+      } catch (error) {
+        uni.showToast({
+          title: error?.message || t("上传失败"),
+          icon: 'none',
+          duration: 3000
+        })
+      } finally {
+        this.queueEditUploading = false
+      }
+    },
+    async openQueueReferences() {
+      if (!this.queueEditingId) return
+      if (this.queueEditReferences.length >= 8) {
+        uni.showToast({ title: t("最多参照 8 个项目"), icon: 'none' })
+        return
+      }
+      await this.openReferences('queue')
     },
     openScheduleForm() {
       if (this.todoOffline) {
@@ -3188,6 +3346,7 @@ export default {
       else if (pick === 5) this.openMemory()
       else if (pick === 6) this.openModelSheet()
       else if (pick === 7) this.regenerateLast()
+      else if (pick === 8) this.openObserver()
     },
     // —— 新会话快捷指令 ——
     async loadQuickPrompts() {
@@ -3528,6 +3687,18 @@ export default {
       this.memoryDraft = ''
       void this.loadMemoryList()
     },
+    // —— 观察者 ——
+    // 只读简报与问答都在独立页面里，会话页只负责带着会话和工作区跳过去。
+    openObserver() {
+      const sessionId = store.currentSessionId
+      if (!sessionId) return
+      const params = [`sessionId=${encodeURIComponent(sessionId)}`]
+      const workspacePath = this.memoryWorkspacePath()
+      if (workspacePath) params.push(`workspacePath=${encodeURIComponent(workspacePath)}`)
+      const title = String(store.currentSession?.title || '')
+      if (title) params.push(`title=${encodeURIComponent(title)}`)
+      uni.navigateTo({ url: `/pages/observer/index?${params.join('&')}` })
+    },
     closeMemory() {
       this.memoryOpen = false
     },
@@ -3626,6 +3797,7 @@ export default {
         clientHeight: this.viewportHeight || detail.clientHeight
       })
       this._lastScrollTop = resolved.top
+      this.upperArmed = resolveUpperArmed({ armed: this.upperArmed, scrollTop: resolved.top })
       if (resolved.nearBottom !== this.nearBottom) this.nearBottom = resolved.nearBottom
       if (!resolved.needViewport) return
       // 事件里有 scrollTop/scrollHeight、只缺消息区高度：补量一次就够，量完不用再量。
@@ -3724,6 +3896,22 @@ export default {
       this.nearBottom = false
       await loadEarlier()
     },
+    /** 下拉到顶自动翻上一页：只放行一次，翻完要重新离开顶部再下拉。 */
+    onScrollToUpper() {
+      if (
+        !shouldLoadEarlierOnUpper({
+          armed: this.upperArmed,
+          loading: store.historyLoading,
+          hasMore: Boolean(store.historyBefore),
+          newer: store.historyNewer,
+          focus: store.focusMessageId
+        })
+      ) {
+        return
+      }
+      this.upperArmed = false
+      void this.loadEarlier()
+    },
     /** 输入框草稿的存储键：已有会话按会话 ID，新建任务按工作区分开。 */
     draftKeyForCurrent() {
       const sessionId = String(store.currentSessionId || '')
@@ -3776,13 +3964,9 @@ export default {
     },
     async send() {
       const text = this.draft.trim()
-      if (!text && !this.images.length) return
+      if (!text && !this.images.length && !this.references.length) return
       if (this.filesUploading) {
         uni.showToast({ title: t("文件上传完成后再发送"), icon: 'none' })
-        return
-      }
-      if (this.running && (this.images.length || this.references.length)) {
-        uni.showToast({ title: t("任务执行中暂时不能发送图片或参照"), icon: 'none' })
         return
       }
       // 发送过程中新会话会拿到 ID，草稿键随之切换；成功后新旧键都要清掉，
@@ -3925,22 +4109,28 @@ export default {
       this.queueOpen = true
       this.queueEditingId = item.queueId
       this.queueEditDraft = item.prompt || ''
+      this.queueEditImages = Array.isArray(item.images) ? [...item.images] : []
+      this.queueEditReferences = Array.isArray(item.references) ? [...item.references] : []
     },
     cancelQueueEdit() {
       this.queueEditingId = ''
       this.queueEditDraft = ''
+      this.queueEditImages = []
+      this.queueEditReferences = []
+      this.refForQueue = false
     },
     async saveQueueEdit(queueId) {
       const text = this.queueEditDraft.trim()
-      if (!text) {
+      if (!text && !this.queueEditImages.length && !this.queueEditReferences.length) {
         uni.showToast({ title: t("排队消息内容不能为空"), icon: 'none' })
         return
       }
-      const ok = await updateQueueItem(queueId, text)
-      if (ok) {
-        this.queueEditingId = ''
-        this.queueEditDraft = ''
-      }
+      // 两项都传：电脑端看到附件字段就以它们为准，空数组也表示「清掉这两类附件」。
+      const ok = await updateQueueItem(queueId, text, {
+        images: this.queueEditImages,
+        references: this.queueEditReferences
+      })
+      if (ok) this.cancelQueueEdit()
     },
     async convertQueueToTodo(queueId) {
       await convertQueueItemToTodo(queueId)
@@ -5209,6 +5399,14 @@ export default {
   display: flex;
   align-items: flex-start;
   gap: 14rpx;
+}
+.queue-edit-attach,
+.queue-attach {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12rpx;
+  padding-left: 42rpx;
 }
 .queue-index {
   color: var(--dim);
