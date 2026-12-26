@@ -39,9 +39,10 @@ All screenshots are captured from the H5 build of these same sources, with an En
 screens show a real paired desktop; the memory-evolution log only exists in the Chinese build today
 and is shown in [`README.zh-CN.md`](README.zh-CN.md).
 
-**There is no public relay run by the Pilot project.** To reach your computer across networks, deploy
-the connector yourself: <https://github.com/yunjianmanbu/pilot-connector>. On the same LAN the app can
-connect directly.
+**Cross-network use needs a relay.** The project runs one shared relay for trying it out —
+`wss://pilot.medpilot.cc/connector` — which forwards end-to-end encrypted frames only, but has
+capped capacity and **no stability guarantee**. For long-term use, deploy the connector yourself:
+<https://github.com/yunjianmanbu/pilot-connector>. On the same LAN the app can connect directly.
 
 > **Authorized devices only.** Use Pilot Link on computers you own or are explicitly allowed to control.
 > Covert monitoring of another person's screen, notifications, SMS or location is out of scope;

@@ -32,14 +32,15 @@ Pilot Link 是 [Pilot](https://github.com/yunjianmanbu/pilot) 的手机端：连
 | --- | --- | --- |
 | ![反馈](docs/screenshots/zh/feedback.jpg) | ![自检](docs/screenshots/zh/self-check.jpg) | ![手册](docs/screenshots/zh/manual.jpg) |
 
-| 会话知识库 | 记忆进化 |
+| 会话记录 | 记忆进化 |
 | --- | --- |
-| ![知识库](docs/screenshots/zh/knowledge.jpg) | ![进化](docs/screenshots/zh/evolution.jpg) |
+| ![会话记录](docs/screenshots/zh/knowledge.jpg) | ![进化](docs/screenshots/zh/evolution.jpg) |
 
 英文版 README 另有依据同一套源码的英文界面截图（`docs/screenshots/en/`）。
 
-**Pilot 官方不提供公共中继服务。** 需要跨网络时请自行部署连接器：
-<https://github.com/yunjianmanbu/pilot-connector>；同一局域网内 App 可以直连电脑。
+**跨网络需要中继。** 官方开放一条共享中继 `wss://pilot.medpilot.cc/connector` 供试用，它只转发
+端到端加密的密文帧、不保存消息，但资源有限且**不承诺稳定性**；长期使用请自建连接器：
+<https://github.com/yunjianmanbu/pilot-connector>。同一局域网内 App 可以直连电脑，不需要中继。
 
 > **用途边界：** 只能用于你拥有、或已获得设备所有者明确授权的设备。在对方不知情时监控屏幕 / 通知 / 短信 / 定位
 > 不属于支持的用法；禁止用途、滥用举报（`[ABUSE]`）与部署方自查清单见
@@ -57,13 +58,13 @@ Pilot Link 是 [Pilot](https://github.com/yunjianmanbu/pilot) 的手机端：连
 - 新建、重命名、分叉会话，查看会话写入过的文件并预览文本内容；
 - 选择电脑端授权目录下任意层级的已有文件夹作为工作区，或在当前浏览的位置新建子文件夹 ——
   手机只提交相对路径，浏览、校验与创建都在电脑端完成；
-- 会话知识库：把每条指令和对应回复成对整理在一页，按 Markdown 渲染并可搜索、定位回原消息；
+- 会话记录：把每条指令和对应回复成对整理在一页，按 Markdown 渲染并可搜索、定位回原消息；
   列表缓存在本机，电脑离线时也能翻看和搜索；
-- 任务卡片四个快捷入口（文件 / 知识 / 链接 / 工具）都落在同一个「会话资源」页，可在这四个分类之间切换：
+- 任务卡片快捷入口（文件 / 会话 / 链接 / 工具）都落在同一个「会话资源」页，可在这几个分类之间切换：
   链接是这个任务里出现过的 http(s) 地址，可复制或交给系统浏览器打开；工具清单取自电脑端当前生效的配置
-  （内置 / MCP / 自写），带风险与启用状态；知识库按「我的指令 → Pilot 回复」成对列；文件是这个会话新增或修改的文件。
-  知识库与文件还能一键跳到各自的完整页面（搜索、工作区浏览）；
-  电脑离线时链接退为手机缓存里就地提取，知识库读本机缓存，工具与文件则明确说明需要连接，不把空列表当成功；
+  （内置 / 插件），带风险与启用状态；会话记录按「我的指令 → Pilot 回复」成对列；文件是这个会话新增或修改的文件。
+  会话记录与文件还能一键跳到各自的完整页面（搜索、工作区浏览）；
+  电脑离线时链接退为手机缓存里就地提取，会话记录读本机缓存，工具与文件则明确说明需要连接，不把空列表当成功；
 - 保存多台已配对电脑并随时切换；已配对的手机可显示一次性换机二维码，另一台手机扫码连接同一台电脑；
 - 深色 / 浅色 / 跟随系统主题，十款低饱和主题色，三档对比度与饱和度、三档字号；
 - App 内检查更新：HTTPS 清单 + SHA-256 校验 + 用户确认后安装；
@@ -133,13 +134,16 @@ lib/
   file-cache.js         # 下载文件缓存：过期、续期、启动清扫
   clipboard.js          # 复制与选择复制
   format.js             # 时间、工具调用摘要、执行模式文案
+  markdown.js           # 回复 → rich-text 节点（流程图在这里分支）
+  diagram.js            # 判断哪个围栏是 mermaid 图（与电脑端同一张图种表）
+  mermaid-flow.js       # flowchart 源码 → 分层盒子图（手机端不跑 mermaid 本体）
   manual-content.js     # 使用手册正文
 store/index.js          # 全局状态、方法调用与实时事件处理
 pages/                  # launch / pair / sessions / chat / knowledge / files / file / select /
                         # settings / update / feedback / manual
 scripts/gen-icons.mjs   # 生成 Android 图标与 9-patch 启动图（纯 Node）
 static/                 # 图标、启动图
-test/                   # 加密兼容、存储、更新、Markdown 等单元测试
+test/                   # 加密兼容、存储、更新、Markdown、流程图等单元测试
 ```
 
 ## 开发
