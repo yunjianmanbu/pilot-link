@@ -78,7 +78,9 @@ import {
   loadTodosCache,
   loadUnreadSessions,
   normalizeButtonScheme,
+  normalizePairingAlias,
   pairingExpiredLocally,
+  pairingLabel,
   removePairing,
   saveAccent,
   saveButtonScheme,
@@ -135,6 +137,9 @@ export const store = reactive({
   pairings: [],
   phoneName: '',
   deviceName: '',
+  // 每台已配对电脑当前的连接状态（deviceId → idle/connecting/connected/reconnecting）。
+  // 切走的那台仍在后台连着，列表里据此显示它还活着。
+  deviceStates: {},
   // 电脑端 App 版本，用于「电脑端更新」卡片；旧版电脑端没有该字段时为空。
   agentVersion: '',
   // 电脑端应用内更新状态（status/version/progress…），由 update.changed 推送。
@@ -299,6 +304,9 @@ export const store = reactive({
 })
 
 let client = null
+// 每台已配对的电脑各保持一条连接：切换电脑只换「当前」指针，不再断开重连。
+// 键是 deviceId；client 始终指向 store.pairing 那一台，其余代码照旧通过 client 取当前连接。
+const clients = new Map()
 let initialized = false
 let lastActiveHint = 0
 // 本地事实时间：请求响应晚到且内容更旧时，用它判断是否保留本地状态。
@@ -2558,7 +2566,8 @@ async function refreshAgentInfo() {
   if (!client?.isConnected()) return
   try {
     const data = await client.request('device.info')
-    if (typeof data?.deviceName === 'string' && data.deviceName) {
+    // 手机本地改过连接名称时以本地名称为准，电脑自报的名字只作兜底。
+    if (typeof data?.deviceName === 'string' && data.deviceName && !store.pairing?.alias) {
       store.deviceName = data.deviceName
     }
     store.agentVersion = typeof data?.appVersion === 'string' ? data.appVersion : ''
@@ -3420,6 +3429,110 @@ export async function loadEarlier() {
 /* 连接与配对                                                          */
 /* ------------------------------------------------------------------ */
 
+function isActiveDevice(deviceId) {
+  return Boolean(deviceId) && store.pairing?.deviceId === deviceId
+}
+
+/** 某台电脑的配对对象：活着的连接那份最权威，它记着收发序号。 */
+function pairingOfDevice(deviceId) {
+  const id = String(deviceId || '')
+  if (!id) return null
+  const live = clients.get(id)
+  if (live?.pairing) return live.pairing
+  if (store.pairing?.deviceId === id) return store.pairing
+  return store.pairings.find((item) => item.deviceId === id) || null
+}
+
+/**
+ * 为某台电脑取连接：已有就复用，没有才新建。
+ *
+ * 每个 deviceId 只允许一个 RelayClient——收发序号记在配对对象上，
+ * 两个实例各写各的会把序号写乱，电脑端会当成重复帧丢掉。
+ */
+function ensureClient(pairing) {
+  if (!pairing?.deviceId) return null
+  const existing = clients.get(pairing.deviceId)
+  if (existing && !existing.stopped) return existing
+  if (existing) clients.delete(pairing.deviceId)
+  const live = existing?.pairing || pairingOfDevice(pairing.deviceId) || pairing
+  const created = new RelayClient(live, buildClientHandlers(live.deviceId))
+  clients.set(live.deviceId, created)
+  return created
+}
+
+/** 列表项优先用活着的连接那份配对对象，别让存储里的旧快照顶掉序号进度。 */
+function withLivePairings(items) {
+  return (items || []).map((item) => clients.get(item?.deviceId)?.pairing || item)
+}
+
+/**
+ * 单个连接的处理器。多台同时在线时，只有当前这台能改界面状态：
+ * 会话、运行进度、审批、待办都是按「当前电脑」存的一份，别的电脑推进来就会串台。
+ */
+function buildClientHandlers(deviceId) {
+  return {
+    onState(info) {
+      store.deviceStates[deviceId] = info.state
+      if (!isActiveDevice(deviceId)) return
+      handleState(info)
+    },
+    onWelcome(frame) {
+      // 后台那台电脑：只记下它自报的名称，界面与数据仍旧是当前这台。
+      const owner = pairingOfDevice(deviceId)
+      if (owner && frame.deviceName && owner.deviceName !== frame.deviceName) {
+        owner.deviceName = frame.deviceName
+        savePairing(owner)
+      }
+      if (!isActiveDevice(deviceId)) return
+      // 本地改名优先；电脑端自报的名字只补空位，不会覆盖用户改过的名称。
+      store.deviceName =
+        store.pairing?.alias || frame.deviceName || store.pairing?.deviceName || t("我的电脑")
+      store.agentOnline = true
+      store.serverError = ''
+      void refreshAll()
+      if (store.currentSessionId) {
+        // 重连后保持会话记录定位：仍在原来那条命中消息附近，而不是跳回末尾。
+        if (store.focusMessageId) {
+          void openSessionAt(store.currentSessionId, store.focusMessageId)
+        } else {
+          void reloadHistory()
+        }
+      }
+    },
+    onEvent(event) {
+      if (isActiveDevice(deviceId)) onEvent(event)
+    },
+    onServerError(message) {
+      if (isActiveDevice(deviceId)) store.serverError = message
+    },
+    onFatal(kind, message) {
+      if (kind === 'replaced') {
+        if (isActiveDevice(deviceId)) {
+          store.connectionMessage = t("这个配对正在另一处使用，请稍后重试")
+        }
+        return
+      }
+      if (isActiveDevice(deviceId)) {
+        handlePairingLost(message)
+        return
+      }
+      dropPairingInBackground(deviceId, message)
+    }
+  }
+}
+
+/** 后台那台电脑的配对失效（被解除、过期、鉴权失败）：只清它，当前这台不受影响。 */
+function dropPairingInBackground(deviceId, message) {
+  stopClientFor(deviceId)
+  if (deviceId) {
+    removePairing(deviceId)
+    clearSessionsCache(deviceId)
+    clearOfflineCache(deviceId)
+  }
+  store.pairings = store.pairings.filter((item) => item.deviceId !== deviceId)
+  if (message) toast(message)
+}
+
 function handleState(info) {
   store.connectionState = info.state
   if (info.message) store.connectionMessage = info.message
@@ -3437,11 +3550,28 @@ function handleState(info) {
   }
 }
 
-function stopClient() {
-  const current = client
+/** 只停某一台电脑的连接；其它电脑保持在线。 */
+function stopClientFor(deviceId) {
+  const id = String(deviceId || '')
+  if (!id) return
+  const target = clients.get(id)
+  clients.delete(id)
+  delete store.deviceStates[id]
+  if (client && (!target || client === target)) client = null
+  try {
+    target?.stop()
+  } catch {
+    // ignore
+  }
+}
+
+/** 停掉全部连接：解除最后一台电脑、配对丢失且没有可切换的目标时用。 */
+function stopAllClients() {
+  for (const id of [...clients.keys()]) stopClientFor(id)
+  const orphan = client
   client = null
   try {
-    current?.stop()
+    orphan?.stop()
   } catch {
     // ignore
   }
@@ -3551,8 +3681,17 @@ function resetSessionState() {
 
 function activatePairing(pairing) {
   if (!pairing) return
+  // 这台电脑的连接还活着（从别的电脑切回来）：列表项、store.pairing 与连接共用
+  // 同一个配对对象，否则两份副本各写各的收发序号，重连时会被电脑端当成重复帧。
+  const live = clients.get(pairing.deviceId)
+  if (live?.pairing && live.pairing !== pairing) {
+    live.pairing.alias = pairing.alias
+    const index = store.pairings.findIndex((item) => item.deviceId === pairing.deviceId)
+    if (index >= 0) store.pairings.splice(index, 1, live.pairing)
+    pairing = live.pairing
+  }
   store.pairing = pairing
-  store.deviceName = pairing.deviceName || t("我的电脑")
+  store.deviceName = pairingLabel(pairing, t("我的电脑"))
   store.needPair = false
   store.pairError = ''
   store.unreadSessions = loadUnreadSessions(pairing.deviceId)
@@ -3581,7 +3720,7 @@ function activatePairing(pairing) {
 /** 当前电脑的配对失效（被解除、过期、鉴权失败）时，尝试切换到另一台。 */
 function handlePairingLost(message) {
   const lostId = store.pairing?.deviceId || ''
-  stopClient()
+  stopClientFor(lostId)
   if (lostId) {
     removePairing(lostId)
     clearSessionsCache(lostId)
@@ -3591,15 +3730,16 @@ function handlePairingLost(message) {
   store.pairing = null
   store.deviceName = ''
   const data = loadPairings()
-  store.pairings = data.items
+  store.pairings = withLivePairings(data.items)
   const next = data.items.find((item) => !pairingExpiredLocally(item))
   if (next) {
     setActivePairing(next.deviceId)
     activatePairing(next)
-    toast(t("已切换到 {v1}", { v1: next.deviceName || t('另一台电脑') }))
+    toast(t("已切换到 {v1}", { v1: pairingLabel(next, t('另一台电脑')) }))
     goSessions()
     return
   }
+  stopAllClients()
   for (const item of [...data.items]) {
     removePairing(item.deviceId)
     clearSessionsCache(item.deviceId)
@@ -3632,11 +3772,39 @@ export function switchToDevice(deviceId) {
     toast(t("这台电脑的配对已超过 7 天未使用，请重新扫码"))
     return false
   }
-  stopClient()
+  // 不再断开上一台：它的连接留在 clients 里继续在线，切回来立刻就是通的。
   resetSessionState()
-  store.pairings = data.items
+  store.pairings = withLivePairings(data.items)
   activatePairing(pairing)
-  toast(t("已切换到 {v1}", { v1: pairing.deviceName || t('另一台电脑') }))
+  toast(t("已切换到 {v1}", { v1: pairingLabel(pairing, t('另一台电脑')) }))
+  return true
+}
+
+/**
+ * 给已配对的电脑改连接名称：只改这台手机保存的显示名，不碰电脑端；
+ * 留空表示恢复电脑自报的名字。
+ */
+export function renameDevice(deviceId, name) {
+  const target = String(deviceId || '')
+  if (!target) return false
+  const item = store.pairings.find((entry) => entry.deviceId === target)
+  if (!item) return false
+  const next = normalizePairingAlias(name)
+  item.alias = next
+  const active = store.pairing?.deviceId === target
+  if (active) {
+    // 当前连着的这台：store.pairing 保持同一个对象，RelayClient 与界面不能各看一份。
+    store.pairing.alias = next
+    store.deviceName = pairingLabel(store.pairing, t("我的电脑"))
+  }
+  // 当前这台的列表项与 store.pairing 可能不是同一个对象，两边都要写回同一条记录。
+  savePairing(active ? store.pairing : item)
+  if (active && item !== store.pairing) savePairing(item)
+  toast(
+    next
+      ? t("已改名为 {v1}", { v1: next })
+      : t("已恢复显示 {v1}", { v1: item.deviceName || t('未命名电脑') })
+  )
   return true
 }
 
@@ -3648,6 +3816,8 @@ export function removeDevice(deviceId) {
     unpair()
     return true
   }
+  // 非当前那台也可能正连着：移除前先停掉它的连接。
+  stopClientFor(target)
   removePairing(target)
   clearSessionsCache(target)
   clearOfflineCache(target)
@@ -3673,8 +3843,11 @@ function bindNetworkEvents() {
         startClient()
         return
       }
-      if (!client.isConnected()) client.onNetworkOnline()
-      else void probeConnection()
+      // 别的电脑也换了网络：一起拉回在线，切过去时不用等重连。
+      for (const live of clients.values()) {
+        if (!live.isConnected()) live.onNetworkOnline()
+      }
+      if (client.isConnected()) void probeConnection()
     })
   } catch {
     networkListenerBound = false
@@ -3733,45 +3906,42 @@ function refreshBatteryState() {
 function startClient() {
   if (!store.pairing) return
   // 新壳里用前台服务托住进程；旧壳没有这个类，调用会静默失败并退回
-  // onAppHide 里的 PARTIAL_WAKE_LOCK。
+  // onAppHide 里的 PARTIAL_WAKE_LOCK。同时可能连着好几台，有配对就一直托住。
   ensureKeepAlive({ force: true })
   refreshBatteryState()
-  client?.stop()
-  client = new RelayClient(store.pairing, {
-    onState: handleState,
-    onWelcome(frame) {
-      store.deviceName = frame.deviceName || store.pairing?.deviceName || t("我的电脑")
-      store.agentOnline = true
-      store.serverError = ''
-      if (store.pairing && frame.deviceName && store.pairing.deviceName !== frame.deviceName) {
-        store.pairing.deviceName = frame.deviceName
-        savePairing(store.pairing)
-      }
-      void refreshAll()
-      if (store.currentSessionId) {
-        // 重连后保持会话记录定位：仍在原来那条命中消息附近，而不是跳回末尾。
-        if (store.focusMessageId) {
-          void openSessionAt(store.currentSessionId, store.focusMessageId)
-        } else {
-          void reloadHistory()
-        }
-      }
-    },
-    onEvent,
-    onServerError(message) {
-      store.serverError = message
-    },
-    onFatal(kind, message) {
-      if (kind === 'replaced') {
-        store.connectionMessage = t("这个配对正在另一处使用，请稍后重试")
-        return
-      }
-      handlePairingLost(message)
-    }
-  })
+  const live = ensureClient(store.pairing)
+  if (!live) return
+  client = live
   // 网络恢复事件可能在 App 已经退到后台时补建客户端，创建后对齐前后台状态。
-  client.setForeground(foreground)
-  client.connect()
+  live.setForeground(foreground)
+  if (live.isConnected()) {
+    // 这台电脑一直连着（从别的电脑切过来时复用同一条连接），不会再有欢迎帧，
+    // 这里主动对账一次，界面才看得到它最新的会话、运行状态与待办。
+    handleState({ state: 'connected', transport: live.transport })
+    store.serverError = ''
+    void refreshAll()
+    if (store.currentSessionId) {
+      if (store.focusMessageId) void openSessionAt(store.currentSessionId, store.focusMessageId)
+      else void reloadHistory()
+    }
+  } else if (live.state !== 'connecting') {
+    live.connect()
+  }
+  connectOtherClients()
+}
+
+/** 其它已配对、未过期的电脑也连上：切过去时连接已经活着，不用等重连。 */
+function connectOtherClients() {
+  const activeId = store.pairing?.deviceId || ''
+  for (const pairing of store.pairings) {
+    const id = pairing?.deviceId || ''
+    if (!id || id === activeId) continue
+    if (pairingExpiredLocally(pairing)) continue
+    const live = ensureClient(pairing)
+    if (!live) continue
+    live.setForeground(foreground)
+    if (!live.isConnected() && live.state !== 'connecting') live.connect()
+  }
 }
 
 export function init() {
@@ -3899,11 +4069,12 @@ export async function pairWithPayload(payload) {
       pairedAt: now,
       lastActiveAt: now
     }
-    stopClient()
+    // 重新配对同一台电脑：只换掉它自己的旧连接，其它电脑照旧连着。
+    stopClientFor(pairing.deviceId)
     resetSessionState()
     savePairing(pairing)
     const data = setActivePairing(pairing.deviceId)
-    store.pairings = data.items
+    store.pairings = withLivePairings(data.items)
     store.phoneName = phoneName
     store.needPair = false
     activatePairing(
@@ -3945,7 +4116,7 @@ export function updatePhoneName(name) {
 /** 解除当前电脑；若还有其它电脑则自动切换过去。 */
 export function unpair() {
   const deviceId = store.pairing?.deviceId || ''
-  stopClient()
+  stopClientFor(deviceId)
   if (deviceId) {
     removePairing(deviceId)
     clearSessionsCache(deviceId)
@@ -3956,14 +4127,15 @@ export function unpair() {
   store.deviceName = ''
   store.pairError = ''
   const data = loadPairings()
-  store.pairings = data.items
+  store.pairings = withLivePairings(data.items)
   const next = data.items.find((item) => !pairingExpiredLocally(item))
   if (next) {
     setActivePairing(next.deviceId)
     activatePairing(next)
-    toast(t("已解除当前电脑，切换到 {v1}", { v1: next.deviceName || t('另一台电脑') }))
+    toast(t("已解除当前电脑，切换到 {v1}", { v1: pairingLabel(next, t('另一台电脑')) }))
     return
   }
+  stopAllClients()
   for (const item of [...data.items]) {
     removePairing(item.deviceId)
     clearSessionsCache(item.deviceId)
@@ -3981,6 +4153,8 @@ export function reconnect() {
   if (!store.pairing) return
   if (client) client.reconnect()
   else startClient()
+  // 手动重连时顺带拉起其它电脑掉线的连接；已连上的不受影响。
+  connectOtherClients()
 }
 
 /** 读取上次进入后台时写的标记，判断进程和连接是否活过了后台。 */
@@ -4045,6 +4219,12 @@ export function onAppShow() {
   }
   startForegroundSync()
   if (!store.pairing) return
+  // 其它电脑的连接也要拉回前台：它们仍连着，切过去时不该先重连一次。
+  for (const [deviceId, live] of clients) {
+    if (deviceId === store.pairing.deviceId) continue
+    live.setForeground(true)
+    if (!live.isConnected() && live.state !== 'connecting') live.reconnect()
+  }
   if (!client) {
     startClient()
     return
@@ -4076,8 +4256,9 @@ export function onAppHide() {
   // 保持连接：新壳里前台服务（keepalive-service.js）已经把进程托住；这里的
   // CPU 唤醒锁是旧壳或服务启动失败时的兜底。回到前台立即释放。
   foreground = false
-  client?.setForeground(false)
-  if (client) keepLinkAlive()
+  // 所有电脑的连接一起进后台：留住套接字，回来时不必重连。
+  for (const live of clients.values()) live.setForeground(false)
+  if (client || clients.size) keepLinkAlive()
   stopForegroundSync()
   lastActiveHint = Date.now()
 }
@@ -6082,6 +6263,5 @@ export async function stopRemotePilotSession(hostId, sessionId) {
 }
 
 export function dispose() {
-  client?.stop()
-  client = null
+  stopAllClients()
 }

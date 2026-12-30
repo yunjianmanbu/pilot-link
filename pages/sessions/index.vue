@@ -646,11 +646,16 @@
           @click="chooseDevice(item.deviceId)"
         >
           <view class="device-main">
-            <text class="device-name">{{ item.deviceName || t('未命名电脑') }}</text>
+            <text class="device-name">{{ deviceLabel(item) }}</text>
             <text class="device-host">{{ relayHost(item.relayUrl) }}</text>
           </view>
           <text v-if="isActiveDevice(item.deviceId)" class="device-check">{{ t('✓ 当前') }}</text>
-          <text v-else class="device-switch">{{ t('切换') }}</text>
+          <!-- 已连接只是状态，非当前这台始终留「切换」入口：把「切换」换成「已连接」会让这行看起来点不动。 -->
+          <text
+            v-if="!isActiveDevice(item.deviceId) && isDeviceConnected(item.deviceId)"
+            class="device-check"
+          >{{ t('已连接') }}</text>
+          <text v-if="!isActiveDevice(item.deviceId)" class="device-switch">{{ t('切换') }}</text>
         </view>
       </scroll-view>
       <template #footer>
@@ -810,6 +815,7 @@ import {
   workspaceNameOf
 } from '../../store/index.js'
 import { t } from '../../lib/i18n.js'
+import { pairingLabel } from '../../lib/storage.js'
 import { armTapGuard, tapGuarded } from '../../lib/tap-guard.js'
 import { closeSplash } from '../../lib/splash.js'
 
@@ -890,7 +896,7 @@ export default {
       return evolutionHostAvailable()
     },
     deviceName() {
-      return store.deviceName || store.pairing?.deviceName || t("我的电脑")
+      return store.deviceName || pairingLabel(store.pairing, t("我的电脑"))
     },
     /** 「新建任务」将落在哪里：默认工作区的名字，拿不到就保持原来的选目录提示。 */
     newTaskHint() {
@@ -1038,8 +1044,10 @@ export default {
     },
     deviceListHeight() {
       // 最多显示 6 台，超出的在弹层里上下滑动。
+      // 每行高度 = 上下 padding 44rpx + 名称与中继的间距 6rpx + 两行文字（28rpx + 22rpx）× 行高 1.5
+      // × 字体缩放；写死 116rpx 时两行实际需要 ~252rpx，列表会溢出到底部按钮上。
       const rows = Math.min(Math.max(store.pairings.length, 1), 6)
-      return `${rows * 116}rpx`
+      return `calc(${rows} * (51rpx + 76rpx * var(--font-scale, 1)))`
     },
     allGroups() {
       const map = new Map()
@@ -1377,6 +1385,10 @@ export default {
     return false
   },
   methods: {
+    // 模板里只能调到组件自己的方法：从模块 import 的函数必须挂到 methods，否则模板里取到
+    // undefined，渲染成空白（切换电脑列表的设备名、全部任务弹层的定时标签都因此消失过）。
+    scheduleKindLabel,
+    scheduleTimeText,
     /** 该工作区是否收起了会话。 */
     isGroupCollapsed(group) {
       return this.collapsedGroups.includes(String(group?.key || ''))
@@ -2127,6 +2139,13 @@ export default {
     },
     isActiveDevice(deviceId) {
       return store.pairing?.deviceId === deviceId
+    },
+    deviceLabel(item) {
+      return pairingLabel(item, t('未命名电脑'))
+    },
+    // 别的电脑也一直在连着：这里如实显示，用户知道切过去不用等重连。
+    isDeviceConnected(deviceId) {
+      return store.deviceStates?.[deviceId] === 'connected'
     },
     relayHost(url) {
       const match = /^(?:wss?|https?):\/\/([^/?#]+)/i.exec(String(url || ''))
@@ -3540,6 +3559,12 @@ export default {
 }
 .device-list {
   width: 100%;
+  /* 行数多、或横屏等弹层可用高度不够时，列表自己在剩余高度里滚动，
+     绝不溢到底部「管理 / 添加」按钮上。 */
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 100%;
+  overflow: hidden;
 }
 .device-row {
   display: flex;

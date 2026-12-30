@@ -13,6 +13,18 @@ Chinese version: [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.5.11] - 2026-12-28
+
+Resource pack 1.5.11 (shell 1.0.89 on Android / 1.5.7 on iOS, versionCode 213). When the phone joins a relay it now reports its own device details — phone model, system version and app version — so every connection in the relay console shows which phone it is and which build it runs. Connections work the same without this report; the console falls back to the browser user agent. Shell and APK unchanged on Android; a hot update is enough.
+
+## [1.5.10] - 2026-12-27
+
+Resource pack 1.5.10 (shell 1.0.89 on Android / 1.5.7 on iOS, versionCode 212). Fixes the computer switcher at the top left of the home page: computer names in the list are no longer blank, a computer that is not the current one keeps a tappable "Switch" entry even when it is already connected (connected is now only shown as a status badge on that row), and the list no longer overflows onto the "Manage / Add" buttons at the bottom of the sheet when several computers are paired or the font size is raised. Shell and APK unchanged on Android; a hot update is enough.
+
+## [1.5.9] - 2026-12-27
+
+Resource pack 1.5.9 (shell 1.0.89 on Android / 1.5.7 on iOS, versionCode 211). The phone app now keeps connections to several paired computers alive at the same time: switching just changes which one you are looking at instead of disconnecting and reconnecting, so the sessions of the computer you switch to show up right away, and a connected computer that is not the current one is marked "Connected" in the device list. A paired computer can also be renamed on the settings page: the name lives only on this phone, leaving it empty restores the name the computer reports, and reconnecting does not overwrite it. Shell and APK unchanged on Android; a hot update is enough.
+
 ## [1.5.8] - 2026-12-25
 
 Resource pack 1.5.8 (shell 1.0.89 on Android / 1.5.5 on iOS, versionCode 210). New "Observer": open it from "More" on a session page to read a read-only brief of the task (by this session, this workspace or all sessions) and keep asking follow-up questions; it only reads and never changes any file. The computer side must be updated to a version that supports the observer. The packing manifest now declares the camera and recorder modules, which fixes the "Gallery module not added" error when picking images on iOS; the native Camera and Record modules are now actually bundled, so **iOS needs the new 1.5.7 (209) shell**. Android's manifest is fixed too (it takes effect with the next full APK); Android still updates by hot update this time.

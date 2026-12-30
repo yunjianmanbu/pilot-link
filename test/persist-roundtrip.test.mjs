@@ -99,6 +99,30 @@ test('配对信息：磁盘有字节，重启后仍是同一台电脑', async ()
   assert.equal(loaded.inSeq, 1)
 })
 
+test('连接名称：改过的名字落盘重启后还在，清空则回到电脑自报的名称', async () => {
+  reset()
+  const first = await reboot('storage')
+  assert.equal(first.savePairing(makePairing({ deviceName: '办公室 iMac', alias: '  主力机  ' })), true)
+  assert.ok(rawBytes(PAIRINGS_KEY).includes('主力机'), '自定义名称要真写进存储字节')
+
+  const afterRestart = await reboot('storage')
+  const loaded = afterRestart.loadPairing()
+  assert.equal(loaded.alias, '主力机', '首尾空白要去掉')
+  assert.equal(loaded.deviceName, '办公室 iMac', '电脑自报的名字不能被自己的名称盖掉')
+  assert.equal(afterRestart.pairingLabel(loaded, '未命名电脑'), '主力机')
+
+  // 重连时电脑端会刷新 deviceName：只写电脑自报的字段，改过的名字仍要保住。
+  assert.equal(afterRestart.savePairing({ ...loaded, deviceName: '办公室 iMac 2' }), true)
+  const refreshed = await reboot('storage')
+  assert.equal(refreshed.loadPairing().alias, '主力机')
+
+  // 清空名称 = 恢复显示电脑自报的名字。
+  assert.equal(refreshed.savePairing({ ...refreshed.loadPairing(), alias: '' }), true)
+  const cleared = await reboot('storage')
+  assert.equal(cleared.loadPairing().alias, '')
+  assert.equal(cleared.pairingLabel(cleared.loadPairing(), '未命名电脑'), '办公室 iMac 2')
+})
+
 test('输入框草稿：重启后仍能恢复，清空后重启是真的没有', async () => {
   reset()
   const first = await reboot('storage')

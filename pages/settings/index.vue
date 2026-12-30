@@ -33,7 +33,7 @@
       >
         <view class="device-main">
           <view class="device-name-row">
-            <text class="device-name">{{ item.deviceName || t('未命名电脑') }}</text>
+            <text class="device-name">{{ deviceLabel(item) }}</text>
             <text v-if="isActiveDevice(item.deviceId)" class="device-current">{{ t('当前') }}</text>
           </view>
           <text class="device-host">{{ relayHostOf(item.relayUrl) }}</text>
@@ -46,12 +46,13 @@
           >
             {{ t('切换') }}
           </text>
+          <text class="chip device-row-action" @click="startDeviceRename(item)">{{ t('改名') }}</text>
           <text class="chip device-row-action danger" @click="removeDeviceConfirm(item)">{{ t('移除') }}</text>
         </view>
       </view>
       <text v-if="store.pairings.length === 0" class="hint">{{ t('还没有配对电脑，点右上角添加。') }}</text>
       <text v-else class="hint">
-        {{ t('同一时刻连接一台电脑；切换后会自动加载那台电脑的会话列表。') }}
+        {{ t('可以同时连接多台电脑；切换只换一台查看，不会断开重连。') }}
       </text>
       <view class="card-actions single">
         <button class="btn ghost small-btn" @click="openConnectPhone">{{ t('显示连接二维码') }}</button>
@@ -552,7 +553,7 @@
       <text class="card-title">{{ t('配对信息') }}</text>
       <view class="row">
         <text class="label">{{ t('电脑') }}</text>
-        <text class="value">{{ store.deviceName || store.pairing?.deviceName || '—' }}</text>
+        <text class="value">{{ store.deviceName || deviceLabel(store.pairing, '—') }}</text>
       </view>
       <view class="row">
         <text class="label">{{ t('中继') }}</text>
@@ -826,7 +827,7 @@
       :title="t('移除电脑')"
       :message="
         deviceToRemove
-          ? `移除「${deviceToRemove.deviceName || t('这台电脑')}」后，需要重新扫码才能连接。`
+          ? `移除「${deviceLabel(deviceToRemove, t('这台电脑'))}」后，需要重新扫码才能连接。`
           : ''
       "
       :cancel-text="t('保留')"
@@ -837,6 +838,39 @@
       @cancel="deviceToRemove = null"
       @close="deviceToRemove = null"
     />
+    <!-- 连接改名：只改这台手机上显示的名称，电脑自报的名字留作兜底；留空等于恢复。 -->
+    <app-sheet
+      :visible="!!renamingDevice"
+      :title="t('修改连接名称')"
+      :subtitle="t('只改这台手机上的显示名称；留空恢复电脑自报的名称')"
+      @close="closeDeviceRename"
+    >
+      <view class="device-rename-field">
+        <input
+          v-model="renameValue"
+          class="device-rename-input"
+          type="text"
+          :maxlength="40"
+          :focus="renameFocus"
+          :placeholder="t('输入连接名称')"
+          placeholder-class="device-rename-placeholder"
+          confirm-type="done"
+          :disabled="renameSaving"
+          @confirm="submitDeviceRename"
+        />
+        <text v-if="renameValue" class="device-rename-clear" @click="renameValue = ''">×</text>
+      </view>
+      <template #footer>
+        <view class="device-rename-actions">
+          <text class="device-rename-action" @click="closeDeviceRename">{{ t('取消') }}</text>
+          <text
+            class="device-rename-action primary"
+            :class="{ disabled: renameSaving }"
+            @click="submitDeviceRename"
+          >{{ renameSaving ? t('保存中…') : t('保存') }}</text>
+        </view>
+      </template>
+    </app-sheet>
     <app-dialog
       :visible="unpairVisible"
       :title="t('解除当前电脑')"
@@ -993,6 +1027,7 @@ import {
   loadTools,
   reconnect as reconnectClient,
   removeDevice,
+  renameDevice,
   request,
   resetCustomTheme,
   restartDesktopWhenIdle,
@@ -1027,6 +1062,7 @@ import {
 } from '../../lib/file-cache.js'
 import { isWebRuntime } from '../../lib/platform.js'
 import { CUSTOM_FIELDS, CUSTOM_GROUPS, normalizeHex, withDefaults } from '../../lib/theme-custom.js'
+import { pairingLabel } from '../../lib/storage.js'
 
 export default {
   components: { AppDialog, AppDialogHost, AppPicker, AppSheet, NotifyPanel },
@@ -1034,6 +1070,11 @@ export default {
     return {
       phoneName: store.phoneName || '',
       deviceToRemove: null,
+      // 正在改名的已配对电脑（对象引用）；改名只改本机显示名称，不碰电脑端。
+      renamingDevice: null,
+      renameValue: '',
+      renameFocus: false,
+      renameSaving: false,
       unpairVisible: false,
       desktopInstallVisible: false,
       // 按使用场景分组：设备和连接、更新、能力、通知、模型、外观、帮助各成一区，
@@ -2425,6 +2466,38 @@ export default {
     removeDeviceConfirm(item) {
       this.deviceToRemove = item
     },
+    deviceLabel(item, fallback = t('未命名电脑')) {
+      return pairingLabel(item, fallback)
+    },
+    startDeviceRename(item) {
+      if (!item?.deviceId) return
+      this.deviceToRemove = null
+      this.renamingDevice = item
+      this.renameValue = item.alias || item.deviceName || ''
+      this.renameFocus = false
+      this.renameSaving = false
+      this.$nextTick?.(() => {
+        this.renameFocus = true
+      })
+    },
+    closeDeviceRename() {
+      if (this.renameSaving) return
+      this.renamingDevice = null
+      this.renameValue = ''
+      this.renameFocus = false
+    },
+    /** 留空表示恢复电脑自报的名字；保存只写本机存储，重连也不会被冲掉。 */
+    submitDeviceRename() {
+      const target = this.renamingDevice
+      if (!target?.deviceId || this.renameSaving) return
+      this.renameSaving = true
+      const ok = renameDevice(target.deviceId, this.renameValue)
+      this.renameSaving = false
+      if (!ok) return
+      this.renamingDevice = null
+      this.renameValue = ''
+      this.renameFocus = false
+    },
     confirmRemoveDevice() {
       const item = this.deviceToRemove
       this.deviceToRemove = null
@@ -3014,6 +3087,64 @@ export default {
   color: var(--btn-danger-fg, var(--danger));
   background: var(--btn-danger-bg, var(--stop-soft));
   border: var(--btn-danger-border, 1rpx solid transparent);
+}
+.device-rename-field {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  height: 88rpx;
+  padding: 0 20rpx;
+  border-radius: 18rpx;
+  background: var(--input-bg);
+  box-sizing: border-box;
+}
+.device-rename-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  color: var(--text);
+  font-size: calc(28rpx * var(--font-scale));
+}
+.device-rename-placeholder {
+  color: var(--dim);
+}
+.device-rename-clear {
+  flex: none;
+  color: var(--muted);
+  font-size: calc(34rpx * var(--font-scale));
+  line-height: 1;
+  padding: 6rpx 4rpx;
+}
+.device-rename-actions {
+  display: flex;
+  gap: 16rpx;
+  padding: 2rpx 0 6rpx;
+}
+.device-rename-action {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  box-sizing: border-box;
+  height: var(--btn-h-md);
+  padding: 0 var(--btn-pad-sm);
+  border: var(--btn-secondary-border, 1rpx solid transparent);
+  border-radius: var(--btn-radius-sm);
+  background: var(--btn-secondary-bg, var(--surface-3));
+  color: var(--btn-secondary-fg, var(--muted));
+  font-size: var(--btn-font-md);
+  line-height: 1.2;
+  text-align: center;
+}
+.device-rename-action.primary {
+  border: var(--btn-primary-border, 1rpx solid transparent);
+  background: var(--btn-primary-bg, var(--accent-gradient));
+  color: var(--btn-primary-fg, var(--accent-soft));
+  font-weight: 600;
+  box-shadow: var(--btn-primary-shadow, none);
+}
+.device-rename-action.disabled {
+  color: var(--dim);
 }
 .theme-options {
   display: flex;
